@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises';
-import { CategoryType } from './categoryType.js';
+import { CategoryType, parseCategoryType } from './categoryType.js';
 
 interface Range {
 	low: number;
@@ -9,12 +9,32 @@ interface Range {
 
 export class CharacterCategory {
 	private static readonly PATTERN_SPACES = /\s+/;
-	private static readonly PATTERN_EMPTY_OR_SPACES = /\s*/;
+	private static readonly PATTERN_EMPTY_OR_SPACES = /^\s*$/;
 	private static readonly PATTERN_DOUBLE_PERIODS = /\.\./;
 
 	private readonly rangeList: Range[] = [];
+	private readonly cache = new Map<number, Set<CategoryType>>();
 
 	getCategoryTypes(codePoint: number): Set<CategoryType> {
+		return new Set(this.getSharedCategoryTypes(codePoint));
+	}
+
+	/**
+	 * Like {@link CharacterCategory.getCategoryTypes}, but returns a cached set
+	 * shared by all callers, which must not modify it.
+	 *
+	 * @internal
+	 */
+	getSharedCategoryTypes(codePoint: number): Set<CategoryType> {
+		let categories = this.cache.get(codePoint);
+		if (categories === undefined) {
+			categories = this.computeCategoryTypes(codePoint);
+			this.cache.set(codePoint, categories);
+		}
+		return categories;
+	}
+
+	private computeCategoryTypes(codePoint: number): Set<CategoryType> {
 		const categories = new Set<CategoryType>();
 
 		for (const range of this.rangeList) {
@@ -33,6 +53,7 @@ export class CharacterCategory {
 	}
 
 	readCharacterDefinition(content: string): void {
+		this.cache.clear();
 		const lines = content.split('\n');
 
 		for (let lineNum = 0; lineNum < lines.length; lineNum++) {
@@ -79,12 +100,14 @@ export class CharacterCategory {
 						break;
 					}
 
-					const type = getCategoryTypeByName(col);
-					if (type === null) {
+					const types = parseCategoryType(col);
+					if (types === null) {
 						throw new Error(`${col} is invalid type at line ${lineNum + 1}`);
 					}
 
-					range.categories.add(type);
+					for (const type of types) {
+						range.categories.add(type);
+					}
 				}
 
 				this.rangeList.push(range);
@@ -107,13 +130,4 @@ export class CharacterCategory {
 		}
 		return charCategory;
 	}
-}
-
-function getCategoryTypeByName(name: string): CategoryType | null {
-	for (const [key, value] of Object.entries(CategoryType)) {
-		if (typeof value === 'number' && key === name) {
-			return value as CategoryType;
-		}
-	}
-	return null;
 }

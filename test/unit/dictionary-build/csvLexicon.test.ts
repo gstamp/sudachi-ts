@@ -17,6 +17,8 @@ describe('CsvLexicon', () => {
 	test('should unescape unicode literals', () => {
 		expect(CsvLexicon.unescape('hello\\u0041')).toBe('helloA');
 		expect(CsvLexicon.unescape('\\u3042\\u3044\\u3046')).toBe('あいう');
+		expect(CsvLexicon.unescape('sushi\\u{1F363}')).toBe('sushi🍣');
+		expect(CsvLexicon.unescape('A\\u002fm')).toBe('A/m');
 	});
 
 	test('should parse basic lexicon line', () => {

@@ -1,13 +1,10 @@
 #!/usr/bin/env node
-import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { BinaryDictionary } from '../src/dictionary/binaryDictionary.js';
 import { userBuilder } from '../src/dictionary-build/dicBuilder.js';
 import { Progress } from '../src/dictionary-build/progress.js';
-import {
-	formatBuildStats,
-	BuildStatsFormatter,
-} from '../src/utils/buildStats.js';
+import { formatBuildStats } from '../src/utils/buildStats.js';
 
 interface BuildOptions {
 	outputPath: string;
@@ -25,7 +22,9 @@ function printUsage() {
 	console.error('  -o file\t\toutput to file');
 	console.error('  -s file\t\tsystem dictionary');
 	console.error('  -d description\tcomment');
-	console.error('  --stats format\tstatistics output format (console|json|csv)');
+	console.error(
+		'  --stats format\tstatistics output format (console|json|csv)',
+	);
 }
 
 function parseArgs(args: string[]): BuildOptions | null {
@@ -104,13 +103,8 @@ async function main() {
 		process.exit(0);
 	}
 
-	const {
-		outputPath,
-		systemDictPath,
-		description,
-		lexiconPaths,
-		statsFormat,
-	} = options;
+	const { outputPath, systemDictPath, description, lexiconPaths, statsFormat } =
+		options;
 
 	try {
 		const systemDictContent = readFileSync(systemDictPath);

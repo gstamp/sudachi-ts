@@ -73,7 +73,8 @@ export class UTF8InputTextBuilder implements InputTextBuilder {
 
 		if (modifiedBegin !== undefined && modifiedEnd !== undefined) {
 			if (end - begin > length) {
-				this.modifiedToOriginal.splice(begin + length, end - begin);
+				// drop the entries of the characters that no longer exist
+				this.modifiedToOriginal.splice(begin + length, end - begin - length);
 			}
 
 			this.modifiedToOriginal[begin] = modifiedBegin;
@@ -153,6 +154,14 @@ export class UTF8InputTextBuilder implements InputTextBuilder {
 			return [];
 		}
 		const charCategoryTypes: Set<CategoryType>[] = [];
+		const category = this.grammar?.getCharacterCategory() ?? null;
+		// custom CharacterCategory implementations may lack the cached lookup
+		const lookup =
+			category === null
+				? null
+				: typeof category.getSharedCategoryTypes === 'function'
+					? (cp: number) => category.getSharedCategoryTypes(cp)
+					: (cp: number) => category.getCategoryTypes(cp);
 		for (let i = 0; i < text.length; i++) {
 			const char = text.charCodeAt(i);
 			if (this.isLowSurrogate(char)) {
@@ -163,9 +172,7 @@ export class UTF8InputTextBuilder implements InputTextBuilder {
 				continue;
 			}
 			const codePoint = this.getCodePointAt(text, i);
-			const types =
-				this.grammar?.getCharacterCategory()?.getCategoryTypes(codePoint) ||
-				new Set<CategoryType>();
+			const types = lookup?.(codePoint) ?? new Set<CategoryType>();
 			charCategoryTypes.push(types);
 		}
 		return charCategoryTypes;
@@ -564,6 +571,20 @@ export class UTF8InputText implements InputText {
 		return this.isCharAlignment(index) && (canBowVal ?? false);
 	}
 
+	canOovBow(index: number): boolean {
+		const offset = this.byteToModified[index];
+		if (offset === undefined || !this.isCharAlignment(index)) {
+			return false;
+		}
+		if (this.charCategories[offset]?.has(CategoryType.NOOOVBOW)) {
+			return false;
+		}
+		return (
+			offset === 0 ||
+			!this.charCategories[offset - 1]?.has(CategoryType.NOOOVEOW)
+		);
+	}
+
 	getWordCandidateLength(index: number): number {
 		for (let i = index + 1; i < this.bytes.length; i++) {
 			if (this.canBow(i)) {
@@ -604,35 +625,11 @@ export class UTF8InputText implements InputText {
 		return this.bytes;
 	}
 
+	/**
+	 * Length in bytes of the run of characters starting at byte `index` that
+	 * share a character category, counted from `index`.
+	 */
 	getCharCategoryContinuousLength(index: number): number {
-		const bmVal = this.byteToModified[index];
-		if (bmVal === undefined) {
-			return 0;
-		}
-		const cat = this.charCategories[bmVal];
-		if (cat !== undefined) {
-			const continuousCategory = new Set(cat);
-			for (
-				let length = 1;
-				length < this.charCategories.length - index;
-				length++
-			) {
-				const currentCategories = this.charCategories[index + length];
-				if (currentCategories === undefined) {
-					break;
-				}
-				const intersection = new Set(
-					[...continuousCategory].filter((x) => currentCategories.has(x)),
-				);
-				if (intersection.size === 0) {
-					return length;
-				}
-				continuousCategory.clear();
-				for (const x of intersection) {
-					continuousCategory.add(x);
-				}
-			}
-		}
-		return 0;
+		return this.charCategoryContinuities[index] ?? 0;
 	}
 }

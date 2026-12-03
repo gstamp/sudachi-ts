@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import type { InputTextBuilder } from '../../core/inputTextBuilder.js';
 import type { Grammar } from '../../dictionary/grammar.js';
 import { readFully } from '../../utils/stringUtil.js';
@@ -7,6 +8,7 @@ export class DefaultInputTextPlugin extends InputTextPlugin {
 	private ignoreNormalizeSet: Set<number> = new Set();
 	private keyLengths: Map<string, number> = new Map();
 	private replaceCharMap: Map<string, string> = new Map();
+	private readonly normalizeCache: Map<number, string | null> = new Map();
 	private initialized: boolean = false;
 
 	override async setUp(_grammar: Grammar): Promise<void> {
@@ -16,10 +18,15 @@ export class DefaultInputTextPlugin extends InputTextPlugin {
 
 		const rewriteDefPath = await this.settings.getPath('rewriteDef');
 		if (rewriteDefPath) {
-			const content = await readFully(rewriteDefPath);
-			this.readRewriteLists(content);
+			this.readRewriteLists(await readFully(rewriteDefPath));
 		} else {
-			this.readRewriteLists(this.getDefaultRewriteRules());
+			// as in Java Sudachi, default to the rewrite.def shipped with the package
+			this.readRewriteLists(
+				await readFile(
+					new URL('../../resources/rewrite.def', import.meta.url),
+					'utf-8',
+				),
+			);
 		}
 		this.initialized = true;
 	}
@@ -29,46 +36,57 @@ export class DefaultInputTextPlugin extends InputTextPlugin {
 		let offset = 0;
 		let nextOffset = 0;
 
-		for (let i = 0; i < text.length; i++) {
-			const cp = text.codePointAt(i)!;
-			const charLength = String.fromCodePoint(cp).length;
-
+		textLoop: for (let i = 0; i < text.length; ) {
 			offset += nextOffset;
 			nextOffset = 0;
 
-			const charAtI = text[i] ?? '';
-			for (
-				let l = Math.min(this.keyLengths.get(charAtI) ?? 0, text.length - i);
-				l > 0;
-				l--
-			) {
+			// 1. replace character sequences without normalization
+			const maxKeyLength = this.keyLengths.get(text[i]!) ?? 0;
+			for (let l = Math.min(maxKeyLength, text.length - i); l > 0; l--) {
 				const replace = this.replaceCharMap.get(text.substring(i, i + l));
 				if (replace !== undefined) {
 					builder.replace(i + offset, i + l + offset, replace);
 					nextOffset += replace.length - l;
-					i += l - 1;
-					return;
+					i += l;
+					continue textLoop;
 				}
 			}
 
-			const lower = String.fromCodePoint(cp).toLowerCase();
-			const lowerCp = lower.codePointAt(0)!;
-			let replace: string;
-
-			if (this.ignoreNormalizeSet.has(lowerCp)) {
-				if (cp === lowerCp) {
-					continue;
-				}
-				replace = lower;
-			} else {
-				replace = lower.normalize('NFKC');
-			}
-
-			nextOffset = replace.length - charLength;
-			if (replace.length !== charLength || cp !== replace.codePointAt(0)) {
+			// 2. lower-case and NFKC-normalize one code point
+			const cp = text.codePointAt(i)!;
+			const charLength = cp > 0xffff ? 2 : 1;
+			const replace = this.normalizeCodePoint(cp);
+			if (replace !== null) {
+				nextOffset = replace.length - charLength;
 				builder.replace(i + offset, i + charLength + offset, replace);
 			}
+			i += charLength;
 		}
+	}
+
+	/**
+	 * The replacement of a code point by lower-casing and NFKC normalization,
+	 * or `null` if it is left as it is. Results are cached per code point.
+	 */
+	private normalizeCodePoint(cp: number): string | null {
+		const cached = this.normalizeCache.get(cp);
+		if (cached !== undefined) {
+			return cached;
+		}
+		const original = String.fromCodePoint(cp);
+		const lower = original.toLowerCase();
+		const lowerCp = lower.codePointAt(0)!;
+		let replace: string | null;
+		if (this.ignoreNormalizeSet.has(lowerCp)) {
+			replace = cp === lowerCp ? null : lower;
+		} else {
+			replace = lower.normalize('NFKC');
+		}
+		if (replace !== null && replace === original) {
+			replace = null;
+		}
+		this.normalizeCache.set(cp, replace);
+		return replace;
 	}
 
 	private readRewriteLists(content: string): void {
@@ -96,26 +114,16 @@ export class DefaultInputTextPlugin extends InputTextPlugin {
 						`${cols[0]} is already defined at line ${lineNumber}`,
 					);
 				}
-				const keyLength = this.keyLengths.get(cols[0]!) ?? -1;
-				if (keyLength < (cols[0]?.length ?? 0)) {
-					this.keyLengths.set(cols[0]!, cols[0]?.length ?? 0);
+				// keyed by the first UTF-16 unit, as in Java Sudachi
+				const key = cols[0]!;
+				const first = key[0]!;
+				if ((this.keyLengths.get(first) ?? -1) < key.length) {
+					this.keyLengths.set(first, key.length);
 				}
 				this.replaceCharMap.set(cols[0]!, cols[1]!);
 			} else {
 				throw new Error(`invalid format at line ${lineNumber}`);
 			}
 		}
-	}
-
-	private getDefaultRewriteRules(): string {
-		return `鬲
-髙
-渚
-鷗
-﨑
-﨑
-賴
-濵
-`;
 	}
 }

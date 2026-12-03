@@ -31,13 +31,13 @@ export class MeCabOovProviderPlugin extends OovProviderPlugin {
 			return;
 		}
 
-		const charDefPath = await this.settings.getPath('charDef');
+		const charDefPath = await this.settings.getPath('charDef', 'char.def');
 		if (charDefPath) {
 			const content = await readFully(charDefPath);
 			this.readCharacterProperty(content);
 		}
 
-		const unkDefPath = await this.settings.getPath('unkDef');
+		const unkDefPath = await this.settings.getPath('unkDef', 'unk.def');
 		const userPosMode =
 			this.settings.getString(
 				OovProviderPlugin.USER_POS,
@@ -107,7 +107,7 @@ export class MeCabOovProviderPlugin extends OovProviderPlugin {
 	private getOOVNode(text: string, oov: OOV, length: number): LatticeNodeImpl {
 		const node = this.createNode();
 		node.setParameter(oov.leftId, oov.rightId, oov.cost);
-		const info = new WordInfo(text, length, oov.posId, text, text, '');
+		const info = new WordInfo(text, length, oov.posId, text, text, text);
 		node.setWordInfo(info);
 		return node;
 	}

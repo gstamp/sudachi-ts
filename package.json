@@ -49,7 +49,7 @@
     "node": ">=18.0.0"
   },
   "scripts": {
-    "build": "tsc --project tsconfig.build.json",
+    "build": "tsc --project tsconfig.build.json && node -e \"require('node:fs').cpSync('src/resources', 'build/src/resources', { recursive: true })\"",
     "build:clean": "node -e \"require('node:fs').rmSync('build', { recursive: true, force: true })\" && npm run build",
     "prepack": "npm run build:clean",
     "lint": "biome lint src/",

@@ -8,13 +8,7 @@ import { DictionaryFactory } from '../../src/dictionary/dictionaryFactory.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
-const SYSTEM_DIC_PATH = join(
-	__dirname,
-	'..',
-	'..',
-	'resources',
-	'system.dic',
-);
+const SYSTEM_DIC_PATH = join(__dirname, '..', '..', 'resources', 'system.dic');
 
 const describeIfSystemDic = existsSync(SYSTEM_DIC_PATH)
 	? describe
@@ -37,13 +31,17 @@ describeIfSystemDic('CounterAliasOovProviderPlugin', () => {
 						cost: 30000,
 					},
 				],
-				pathRewritePlugin: [{ class: 'com.worksap.nlp.sudachi.JoinNumericPlugin' }],
+				pathRewritePlugin: [
+					{ class: 'com.worksap.nlp.sudachi.JoinNumericPlugin' },
+				],
 			}),
 		);
 
 		const dictionary = await new DictionaryFactory().create(undefined, config);
 		const tokenizer = dictionary.create();
-		const morphemes = [...tokenizer.tokenize(SplitMode.C, 'りんごを1こください。')];
+		const morphemes = [
+			...tokenizer.tokenize(SplitMode.C, 'りんごを1こください。'),
+		];
 
 		expect(morphemes.map((m) => m.surface())).toEqual([
 			'りんご',

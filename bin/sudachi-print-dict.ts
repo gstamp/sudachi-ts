@@ -1,11 +1,18 @@
 #!/usr/bin/env node
-import { readFileSync, writeFileSync, mkdirSync, appendFileSync } from 'node:fs';
+import {
+	appendFileSync,
+	mkdirSync,
+	readFileSync,
+	writeFileSync,
+} from 'node:fs';
 import { dirname } from 'node:path';
 import { BinaryDictionary } from '../src/dictionary/binaryDictionary.js';
+import { CharacterCategory } from '../src/dictionary/characterCategory.js';
 import type { GrammarImpl } from '../src/dictionary/grammarImpl.js';
 import type { Lexicon } from '../src/dictionary/lexicon.js';
 import { LexiconSet } from '../src/dictionary/lexiconSet.js';
 import type { WordInfo } from '../src/dictionary/wordInfo.js';
+import { TextNormalizer } from '../src/utils/textNormalizer.js';
 
 interface PrintOptions {
 	dictPath: string;
@@ -108,10 +115,12 @@ function formatWordRef(
 
 function formatWordRefString(
 	wordId: number,
+	selfId: number,
 	lexicon: Lexicon,
 	grammar: GrammarImpl,
 ): string {
-	if (wordId < 0) {
+	// legacy dictionaries use -1, V1 dictionaries refer to the entry itself
+	if (wordId < 0 || (wordId & 0x0fffffff) === (selfId & 0x0fffffff)) {
 		return '*';
 	}
 	return `"${formatWordRef(wordId, lexicon, grammar)}"`;
@@ -130,6 +139,7 @@ function printEntry(
 	lexicon: Lexicon,
 	grammar: GrammarImpl,
 	wordId: number,
+	normalizer: TextNormalizer,
 	output: (line: string) => void,
 ) {
 	const leftId = lexicon.getLeftId(wordId);
@@ -137,8 +147,9 @@ function printEntry(
 	const cost = lexicon.getCost(wordId);
 	const wordInfo = lexicon.getWordInfo(wordId);
 
+	// as in Sudachi 0.8, the first column is the normalized index form
 	const fields: (string | number)[] = [
-		escapeCsvField(wordInfo.getSurface()),
+		escapeCsvField(normalizer.normalize(wordInfo.getSurface())),
 		leftId,
 		rightId,
 		cost,
@@ -146,7 +157,12 @@ function printEntry(
 		grammar.getPartOfSpeechString(wordInfo.getPOSId()).toString(),
 		escapeCsvField(wordInfo.getReadingForm()),
 		escapeCsvField(wordInfo.getNormalizedForm()),
-		formatWordRefString(wordInfo.getDictionaryFormWordId(), lexicon, grammar),
+		formatWordRefString(
+			wordInfo.getDictionaryFormWordId(),
+			wordId,
+			lexicon,
+			grammar,
+		),
 		getUnitType(wordInfo),
 		formatSplit(wordInfo.getAunitSplit(), lexicon, grammar),
 		formatSplit(wordInfo.getBunitSplit(), lexicon, grammar),
@@ -186,8 +202,12 @@ async function main() {
 		const systemDict = new BinaryDictionary(systemContent);
 
 		grammar = systemDict.getGrammar();
-		const lexiconSet = new LexiconSet(systemDict.getLexicon());
-		lexiconSet.add(dict.getLexicon());
+		const lexiconSet = new LexiconSet(
+			systemDict.getLexicon(),
+			grammar.getSystemPartOfSpeechSize(),
+		);
+		lexiconSet.add(dict.getLexicon(), grammar.getPartOfSpeechSize());
+		grammar.addPosList(dict.getGrammar());
 		lexicon = lexiconSet;
 		_isUser = true;
 	} else {
@@ -196,9 +216,13 @@ async function main() {
 		_isUser = false;
 	}
 
-	const entrySize = dict.getLexicon().size();
+	grammar.setCharacterCategory(await CharacterCategory.loadDefault());
+	const normalizer = await TextNormalizer.fromDictionary(grammar);
+
+	// user dictionary entries are addressed with dictionary id 1 in the set
+	const dictMask = _isUser ? 1 << 28 : 0;
 	let output: (line: string) => void;
-	
+
 	if (outputPath) {
 		// Ensure directory exists
 		const dir = dirname(outputPath);
@@ -212,8 +236,8 @@ async function main() {
 		output = (line) => console.log(line);
 	}
 
-	for (let wordId = 0; wordId < entrySize; wordId++) {
-		printEntry(lexicon, grammar, wordId, output);
+	for (const wordId of dict.getLexicon().wordIds()) {
+		printEntry(lexicon, grammar, dictMask | wordId, normalizer, output);
 	}
 }
 

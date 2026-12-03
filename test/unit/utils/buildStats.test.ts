@@ -1,8 +1,8 @@
-import { describe, test, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import {
+	type BuildStatsData,
 	BuildStatsFormatter,
 	formatBuildStats,
-	type BuildStatsData,
 } from '../../../src/utils/buildStats.js';
 
 describe('BuildStatsFormatter', () => {
@@ -81,12 +81,8 @@ describe('BuildStatsFormatter', () => {
 			const lines = output.split('\n');
 			expect(lines[0]).toBe('type,name,time_ms,size');
 			expect(lines).toHaveLength(7);
-			expect(lines[1]).toBe(
-				'input,"lexicon1.csv",100.500,1500',
-			);
-			expect(lines[2]).toBe(
-				'input,"lexicon2.csv",200.750,2500',
-			);
+			expect(lines[1]).toBe('input,"lexicon1.csv",100.500,1500');
+			expect(lines[2]).toBe('input,"lexicon2.csv",200.750,2500');
 		});
 
 		test('should handle special characters in names', () => {

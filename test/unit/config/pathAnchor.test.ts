@@ -1,11 +1,24 @@
-import { describe, expect, test } from 'vitest';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { describe, expect, test } from 'vitest';
 import { PathAnchor } from '../../../src/config/pathAnchor.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
 describe('PathAnchor', () => {
+	describe('Resources', () => {
+		test('resolves the definition files shipped with the package', async () => {
+			const anchor = PathAnchor.resources();
+			for (const name of ['char.def', 'unk.def', 'rewrite.def']) {
+				const path = await anchor.resolve(name);
+				expect(await anchor.exists(path)).toBe(true);
+			}
+			expect(await anchor.exists(await anchor.resolve('missing.def'))).toBe(
+				false,
+			);
+		});
+	});
+
 	describe('None', () => {
 		test('should create none anchor', () => {
 			const anchor = PathAnchor.none();
@@ -16,6 +29,32 @@ describe('PathAnchor', () => {
 			const anchor = PathAnchor.none();
 			const path = await anchor.resolve('test/path.json');
 			expect(path).toBe('test/path.json');
+		});
+
+		test('should not find any file', async () => {
+			const anchor = PathAnchor.none();
+			expect(await anchor.exists('package.json')).toBe(false);
+			expect(await anchor.exists(join(__dirname, 'pathAnchor.test.ts'))).toBe(
+				false,
+			);
+		});
+
+		test('is dropped from chains', () => {
+			const fs = PathAnchor.filesystem('/base');
+			expect(fs.andThen(PathAnchor.none())).toBe(fs);
+			expect(PathAnchor.none().andThen(fs)).toBe(fs);
+			expect(PathAnchor.none().andThen(PathAnchor.none())).toBe(
+				PathAnchor.none(),
+			);
+		});
+
+		test('does not fall back to the working directory in a chain', async () => {
+			const chain = PathAnchor.filesystem('/non/existent').andThen(
+				PathAnchor.none(),
+			);
+			expect(await chain.resolve('package.json')).toBe(
+				join('/non/existent', 'package.json'),
+			);
 		});
 	});
 
@@ -42,6 +81,14 @@ describe('PathAnchor', () => {
 			const path = await anchor.resolve('pathAnchor.test.ts');
 			const exists = await anchor.exists(path);
 			expect(exists).toBe(true);
+		});
+
+		test('should resolve relative to the working directory by default', async () => {
+			const anchor = PathAnchor.filesystem();
+			expect(await anchor.resolve('package.json')).toBe('package.json');
+			expect(await anchor.exists('package.json')).toBe(true);
+			const chain = PathAnchor.filesystem('/non/existent').andThen(anchor);
+			expect(await chain.resolve('package.json')).toBe('package.json');
 		});
 
 		test('should return false for non-existent files', async () => {

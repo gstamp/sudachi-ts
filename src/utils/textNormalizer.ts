@@ -32,7 +32,7 @@ export class TextNormalizer {
 	}
 
 	private static async setupDefaultInputTextPlugins(
-		_grammar: Grammar,
+		grammar: Grammar,
 	): Promise<InputTextPlugin[]> {
 		const settings = Settings.parse(
 			'{"class":"com.worksap.nlp.sudachi.DefaultInputTextPlugin"}',
@@ -42,6 +42,7 @@ export class TextNormalizer {
 			'com.worksap.nlp.sudachi.DefaultInputTextPlugin',
 			settings,
 		);
+		await loaded.plugin.setUp(grammar);
 		return [loaded.plugin];
 	}
 

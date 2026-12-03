@@ -62,6 +62,8 @@ export abstract class PathRewritePlugin extends Plugin {
 		const node = lattice.createNode();
 		node.setRange(b ?? 0, e ?? 0);
 		node.setWordInfo(wi);
+		// Java Sudachi creates joined nodes as OOV nodes (makeOov)
+		node.setOOV();
 		this.replaceNode(path, begin, end, node);
 		return node;
 	}
@@ -97,7 +99,7 @@ export abstract class PathRewritePlugin extends Plugin {
 		}
 
 		const s = surfaceParts.join('');
-		const wi = new WordInfo(s, length, posId, s, s, '');
+		const wi = new WordInfo(s, length, posId, s, s, s);
 
 		const node = lattice.createNode();
 		node.setRange(b, e);

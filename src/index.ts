@@ -1,6 +1,7 @@
 export { Config, loadConfig } from './config/config.js';
 export { PathAnchor } from './config/pathAnchor.js';
 export { Dictionary } from './core/dictionary.js';
+export { DictionaryMorpheme } from './core/dictionaryMorpheme.js';
 export type { InputText } from './core/inputText.js';
 export type { InputTextBuilder } from './core/inputTextBuilder.js';
 export { JapaneseTokenizer } from './core/japaneseTokenizer.js';
@@ -40,6 +41,7 @@ export {
 	DEFAULT_LIMIT,
 	SentenceDetector,
 } from './sentdetect/sentenceDetector.js';
+export { TextNormalizer } from './utils/textNormalizer.js';
 export {
 	applyMask,
 	dic,

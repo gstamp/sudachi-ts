@@ -1,11 +1,14 @@
-import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
 import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { Config } from '../../src/config/config.js';
+import {
+	systemBuilder,
+	userBuilder,
+} from '../../src/dictionary-build/dicBuilder.js';
 import type { Grammar, Lexicon } from '../../src/index.js';
 import { DictionaryFactory, SplitMode } from '../../src/index.js';
-import { systemBuilder, userBuilder } from '../../src/dictionary-build/dicBuilder.js';
 
 async function loadFixture(path: string): Promise<string> {
 	return await readFile(path, 'utf8');

@@ -25,6 +25,12 @@ export interface InputText {
 
 	canBow(index: number): boolean;
 
+	/**
+	 * Returns whether an OOV word can begin at the byte `index`: the character
+	 * there is not `NOOOVBOW` and the previous character is not `NOOOVEOW`.
+	 */
+	canOovBow(index: number): boolean;
+
 	getWordCandidateLength(index: number): number;
 
 	getNextInOriginal(index: number): number;

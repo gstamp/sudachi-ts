@@ -43,4 +43,38 @@ describe('DoubleArrayBuilder', () => {
 		const values = [1, 2];
 		expect(() => builder.build(keys, values)).toThrow();
 	});
+
+	test('should build large tries (unit offsets beyond 2^18)', () => {
+		// UTF-8 encoded two character keys: large enough to need unit offsets
+		// which do not fit in the short offset encoding
+		const encoder = new TextEncoder();
+		const keys: Uint8Array[] = [];
+		for (let i = 0; i < 400; i++) {
+			for (let j = 0; j < 400; j++) {
+				keys.push(
+					encoder.encode(
+						String.fromCharCode(0x4e00 + i) +
+							String.fromCharCode(0x3041 + (j % 80)) +
+							String.fromCharCode(0x30a1 + Math.floor(j / 80)),
+					),
+				);
+			}
+		}
+		keys.sort((a, b) => {
+			for (let i = 0; i < Math.min(a.length, b.length); i++) {
+				if (a[i] !== b[i]) return a[i]! - b[i]!;
+			}
+			return a.length - b.length;
+		});
+		const values = keys.map((_, i) => i * 17);
+		const builder = new DoubleArray();
+		builder.build(keys, values);
+		expect(builder.getSize()).toBeGreaterThan(1 << 18);
+		for (let i = 0; i < keys.length; i += 97) {
+			expect(builder.exactMatchSearch(keys[i]!)[0]).toBe(values[i]);
+		}
+		expect(builder.exactMatchSearch(keys[keys.length - 1]!)[0]).toBe(
+			values[keys.length - 1],
+		);
+	});
 });

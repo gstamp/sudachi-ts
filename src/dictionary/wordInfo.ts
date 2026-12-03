@@ -10,6 +10,8 @@ export class WordInfo {
 	private readonly _bUnitSplit: number[];
 	private readonly _wordStructure: number[];
 	private readonly _synonymGids: number[];
+	private readonly _cUnitSplit: number[];
+	private readonly _userData: string;
 
 	constructor(
 		surface: string,
@@ -23,6 +25,8 @@ export class WordInfo {
 		bUnitSplit: number[],
 		wordStructure: number[],
 		synonymGids: number[],
+		cUnitSplit?: number[],
+		userData?: string,
 	);
 
 	constructor(
@@ -48,6 +52,8 @@ export class WordInfo {
 			this._bUnitSplit = args[8] as number[];
 			this._wordStructure = args[9] as number[];
 			this._synonymGids = args[10] as number[];
+			this._cUnitSplit = (args[11] as number[] | undefined) ?? [];
+			this._userData = (args[12] as string | undefined) ?? '';
 		} else {
 			this._dictionaryFormWordId = -1;
 			this._dictionaryForm = args[4] as string;
@@ -56,6 +62,8 @@ export class WordInfo {
 			this._bUnitSplit = [];
 			this._wordStructure = [];
 			this._synonymGids = [];
+			this._cUnitSplit = [];
+			this._userData = '';
 		}
 	}
 
@@ -99,11 +107,21 @@ export class WordInfo {
 		return this._bUnitSplit;
 	}
 
+	/** C unit split. Only V1 dictionaries can contain C unit splits. */
+	getCunitSplit(): number[] {
+		return this._cUnitSplit;
+	}
+
 	getWordStructure(): number[] {
 		return this._wordStructure;
 	}
 
 	getSynonymGroupIds(): number[] {
 		return this._synonymGids;
+	}
+
+	/** User data attached to the entry (V1 dictionaries only, empty otherwise). */
+	getUserData(): string {
+		return this._userData;
 	}
 }

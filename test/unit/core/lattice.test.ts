@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
-import { LatticeImpl, LatticeNodeImpl } from '../../../src/index.js';
 import { WordInfo } from '../../../src/dictionary/wordInfo.js';
+import { LatticeImpl, LatticeNodeImpl } from '../../../src/index.js';
 import { MockGrammar } from './mockGrammar.js';
 
 const mockGrammar = new MockGrammar();
@@ -62,6 +62,22 @@ test('Lattice: should get minimum node', () => {
 
 	const minNode = lattice.getMinimumNode(0, 2);
 	expect(minNode).toBe(node2);
+});
+
+test('Lattice: minimum node is chosen by word cost, not total cost', () => {
+	const lattice = new LatticeImpl(mockGrammar as any);
+	lattice.resize(5);
+
+	const cheapWord = new LatticeNodeImpl(null, 1, 2, 50, 10);
+	const cheapPath = new LatticeNodeImpl(null, 1, 2, 100, 11);
+	cheapWord.totalCost = 1000;
+	cheapPath.totalCost = 10;
+	lattice.insert(0, 2, cheapPath);
+	lattice.insert(0, 2, cheapWord);
+	lattice.insert(1, 2, new LatticeNodeImpl(null, 1, 2, 0, 12));
+
+	expect(lattice.getMinimumNode(0, 2)).toBe(cheapWord);
+	expect(lattice.getMinimumNode(2, 4)).toBeNull();
 });
 
 test('Lattice: should remove node', () => {
@@ -128,14 +144,7 @@ test('LatticeNode: should mark OOV', () => {
 
 test('LatticeNode: should handle word info', () => {
 	const node = new LatticeNodeImpl(null, 0, 0, 0, -1);
-	const wordInfo = new WordInfo(
-		'test',
-		4,
-		0,
-		'test',
-		'test',
-		'test',
-	);
+	const wordInfo = new WordInfo('test', 4, 0, 'test', 'test', 'test');
 
 	node.setWordInfo(wordInfo);
 	expect(node.getWordInfo()).toBe(wordInfo);

@@ -51,8 +51,8 @@ describe('Public dictionary-build API', () => {
 				[
 					"const mod = await import('sudachi-ts/dictionary-build');",
 					'console.log(JSON.stringify({',
-					"  systemBuilder: typeof mod.systemBuilder,",
-					"  userBuilder: typeof mod.userBuilder",
+					'  systemBuilder: typeof mod.systemBuilder,',
+					'  userBuilder: typeof mod.userBuilder',
 					'}));',
 				].join('\n'),
 			],

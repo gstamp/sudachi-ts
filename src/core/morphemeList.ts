@@ -1,27 +1,51 @@
 import type { Grammar } from '../dictionary/grammar.js';
+import type { Lexicon } from '../dictionary/lexicon.js';
 import type { InputText } from './inputText.js';
 import type { LatticeNode } from './lattice.js';
 import type { Morpheme } from './morpheme.js';
 import { MorphemeImpl } from './morpheme.js';
 import type { SplitMode } from './tokenizer.js';
 
+/**
+ * Appends the nodes that `node` splits into under `mode` to `out`. When the
+ * node has no split for the mode, the node itself is appended.
+ */
+export type NodeSplitter = (
+	node: LatticeNode,
+	mode: SplitMode,
+	out: LatticeNode[],
+) => void;
+
 export class MorphemeList {
 	private readonly _path: LatticeNode[];
 	private readonly _grammar: Grammar | null;
 	private readonly _inputText: InputText;
 	private readonly _allowEmptyMorpheme: boolean;
+	private readonly _mode: SplitMode;
+	private readonly _splitter: NodeSplitter | null;
+	private readonly _lexicon: Lexicon | null;
 
 	constructor(
 		inputText: InputText,
 		path: LatticeNode[],
-		_mode: SplitMode,
+		mode: SplitMode,
 		allowEmptyMorpheme = true,
 		grammar: Grammar | null = null,
+		splitter: NodeSplitter | null = null,
+		lexicon: Lexicon | null = null,
 	) {
 		this._inputText = inputText;
 		this._path = path;
+		this._mode = mode;
 		this._allowEmptyMorpheme = allowEmptyMorpheme;
 		this._grammar = grammar;
+		this._splitter = splitter;
+		this._lexicon = lexicon;
+	}
+
+	/** The split mode this list was produced with. */
+	getMode(): SplitMode {
+		return this._mode;
 	}
 
 	get(index: number): Morpheme {
@@ -33,7 +57,7 @@ export class MorphemeList {
 		// the morpheme, not the (normalised) dictionary surface. Morphemes whose
 		// original range is empty (e.g. the extra "." from "…" -> "...") get "".
 		const surface = this._inputText.getOriginalText().substring(begin, end);
-		return new MorphemeImpl(
+		const morpheme: MorphemeImpl = new MorphemeImpl(
 			begin,
 			end,
 			surface,
@@ -41,6 +65,38 @@ export class MorphemeList {
 			node.getWordId(),
 			node.getDictionaryId(),
 			this._grammar,
+			(mode) => this.splitNode(node, mode, morpheme),
+			this._lexicon,
+		);
+		return morpheme;
+	}
+
+	/** Split a single morpheme, as `Morpheme.split` does in Java Sudachi. */
+	private splitNode(
+		node: LatticeNode,
+		mode: SplitMode,
+		morpheme: Morpheme,
+	): Morpheme[] {
+		if (this._splitter === null) {
+			return [morpheme];
+		}
+		const nodes: LatticeNode[] = [];
+		this._splitter(node, mode, nodes);
+		if (nodes.length === 1 && nodes[0] === node) {
+			return [morpheme];
+		}
+		return [...this.withPath(nodes, mode)];
+	}
+
+	private withPath(path: LatticeNode[], mode: SplitMode): MorphemeList {
+		return new MorphemeList(
+			this._inputText,
+			path,
+			mode,
+			this._allowEmptyMorpheme,
+			this._grammar,
+			this._splitter,
+			this._lexicon,
 		);
 	}
 
@@ -78,8 +134,20 @@ export class MorphemeList {
 		return this._path.length;
 	}
 
-	split(_mode: SplitMode): MorphemeList {
-		return this;
+	/**
+	 * Re-split the morphemes into a finer mode. As in Java Sudachi, asking for
+	 * the same or a coarser mode than the list was produced with returns the
+	 * list unchanged: splitting can't join morphemes back together.
+	 */
+	split(mode: SplitMode): MorphemeList {
+		if (this._splitter === null || mode >= this._mode) {
+			return this;
+		}
+		const path: LatticeNode[] = [];
+		for (const node of this._path) {
+			this._splitter(node, mode, path);
+		}
+		return this.withPath(path, mode);
 	}
 
 	getInternalCost(): number {

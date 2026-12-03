@@ -5,8 +5,8 @@ import { Config } from '../src/config/config.js';
 import { DEFAULT_CONFIG_JSON } from '../src/config/defaultConfig.js';
 import { PathAnchor } from '../src/config/pathAnchor.js';
 import { Settings } from '../src/config/settings.js';
-import { SplitMode } from '../src/core/tokenizer.js';
-import { DictionaryFactory } from '../src/dictionary/dictionaryFactory.js';
+import { Dictionary } from '../src/core/dictionary.js';
+import { SplitMode, type Tokenizer } from '../src/core/tokenizer.js';
 import type { MorphemeFormatterPlugin } from '../src/plugins/formatter/base.js';
 import { SimpleMorphemeFormatter } from '../src/plugins/formatter/simpleMorphemeFormatter.js';
 import { WordSegmentationFormatter } from '../src/plugins/formatter/wordSegmentationFormatter.js';
@@ -20,6 +20,7 @@ interface CLIOptions {
 	wordSegmentation: boolean;
 	lineBreakAtEosInWordSegmentation: boolean;
 	showDetails: boolean;
+	printReading: boolean;
 	ignoreErrors: boolean;
 	debugMode: boolean;
 	formatterKind?: string;
@@ -44,6 +45,7 @@ async function main() {
 		wordSegmentation: false,
 		lineBreakAtEosInWordSegmentation: true,
 		showDetails: false,
+		printReading: false,
 		ignoreErrors: false,
 		debugMode: false,
 		userDicts: [],
@@ -76,6 +78,8 @@ async function main() {
 			options.lineBreakAtEosInWordSegmentation = true;
 		} else if (arg === '-a') {
 			options.showDetails = true;
+		} else if (arg === '--print-reading') {
+			options.printReading = true;
 		} else if (arg === '-d') {
 			options.debugMode = true;
 		} else if (arg === '-f') {
@@ -100,8 +104,8 @@ async function main() {
 	}
 
 	const config = await loadConfig(options);
-	const dictionary = await new DictionaryFactory().create(undefined, config);
-	const tokenizer = dictionary.create();
+	const dictionary = await Dictionary.load(config);
+	const tokenizer = dictionary.tokenizer();
 	const formatter = await createFormatter(options);
 
 	if (options.inputFiles.length === 0) {
@@ -117,7 +121,7 @@ async function main() {
 
 async function loadConfig(options: CLIOptions): Promise<Config> {
 	let config = Config.parse(DEFAULT_CONFIG_JSON);
-	let anchor = PathAnchor.none();
+	let anchor = PathAnchor.filesystem();
 
 	if (options.resourcesPath) {
 		anchor = PathAnchor.filesystem(options.resourcesPath).andThen(anchor);
@@ -182,13 +186,15 @@ async function createFormatter(
 	formatter.setUp();
 	if (options.showDetails) {
 		formatter.showDetail();
+	} else if (options.printReading) {
+		formatter.setPrintReading(true);
 	}
 	return formatter;
 }
 
 async function processInput(
 	input: Readable,
-	tokenizer: any,
+	tokenizer: Tokenizer,
 	formatter: MorphemeFormatterPlugin,
 	options: CLIOptions,
 ) {
@@ -204,7 +210,7 @@ async function processInput(
 			if (line === '') continue;
 			try {
 				const morphemes = tokenizer.tokenize(options.mode, line);
-				const result = formatter.printSentence(morphemes);
+				const result = formatter.printSentence([...morphemes]);
 				writer(result);
 				if (
 					options.wordSegmentation &&
@@ -224,7 +230,7 @@ async function processInput(
 	if (buffer.trim()) {
 		try {
 			const morphemes = tokenizer.tokenize(options.mode, buffer);
-			const result = formatter.printSentence(morphemes);
+			const result = formatter.printSentence([...morphemes]);
 			writer(result);
 			if (
 				options.wordSegmentation &&
@@ -242,7 +248,9 @@ async function processInput(
 }
 
 function printHelp() {
-	console.log('usage: sudachi [-r file] [-m A|B|C] [-o file] [file ...]');
+	console.log(
+		'usage: sudachi [-r conf] [-s json] [-p directory] [-m mode] [-o output] [-t|-ts] [-a] [--print-reading] [-f] [-d] [--systemDict file] [--userDict file] [--format class] [file...]',
+	);
 	console.log();
 	console.log('Options:');
 	console.log('  -r file\t\tread settings from file (overrides -s)');
@@ -257,6 +265,9 @@ function printHelp() {
 		'  -ts\t\tseparate words with spaces, and break line for each sentence',
 	);
 	console.log('  -a\t\tshow details');
+	console.log(
+		'  --print-reading\tshow the reading form in addition to the default fields',
+	);
 	console.log('  -f\t\tignore errors');
 	console.log('  -d\t\tdebug mode');
 	console.log(

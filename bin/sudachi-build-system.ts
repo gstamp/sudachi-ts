@@ -1,12 +1,12 @@
 #!/usr/bin/env node
-import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { systemBuilder } from '../src/dictionary-build/dicBuilder.js';
-import { Progress } from '../src/dictionary-build/progress.js';
 import {
-	formatBuildStats,
-	BuildStatsFormatter,
-} from '../src/utils/buildStats.js';
+	type DictionaryFormat,
+	systemBuilder,
+} from '../src/dictionary-build/dicBuilder.js';
+import { Progress } from '../src/dictionary-build/progress.js';
+import { formatBuildStats } from '../src/utils/buildStats.js';
 
 interface BuildOptions {
 	outputPath: string;
@@ -14,17 +14,29 @@ interface BuildOptions {
 	description: string;
 	lexiconPaths: string[];
 	statsFormat: 'console' | 'json' | 'csv';
+	format: DictionaryFormat;
+	signature: string | null;
+	posPath: string | null;
 }
 
 function printUsage() {
 	console.error(
-		'usage: sudachi-build-system -o file -m file [-d description] [--stats format] files...',
+		'usage: sudachi-build-system -o file -m file [-p pos.csv] [-d description] [--format v1|v0] [--signature sig] [--stats format] files...',
 	);
 	console.error();
 	console.error('  -o file\t\toutput to file');
 	console.error('  -m file\t\tmatrix file');
 	console.error('  -d description\tcomment');
-	console.error('  --stats format\tstatistics output format (console|json|csv)');
+	console.error('  -p file\t\tPOS table file (pos.csv)');
+	console.error(
+		'  --format format\tbinary format: v1 (default, Sudachi >= 0.8.2) or v0 (legacy)',
+	);
+	console.error(
+		'  --signature sig\tsignature of the dictionary (v1 only, default: time-hash)',
+	);
+	console.error(
+		'  --stats format\tstatistics output format (console|json|csv)',
+	);
 }
 
 function parseArgs(args: string[]): BuildOptions | null {
@@ -33,6 +45,9 @@ function parseArgs(args: string[]): BuildOptions | null {
 	let description = '';
 	const lexiconPaths: string[] = [];
 	let statsFormat: 'console' | 'json' | 'csv' = 'console';
+	let format: DictionaryFormat = 'v1';
+	let signature: string | null = null;
+	let posPath: string | null = null;
 
 	let i = 0;
 	for (; i < args.length; i++) {
@@ -43,6 +58,18 @@ function parseArgs(args: string[]): BuildOptions | null {
 			matrixPath = args[++i]!;
 		} else if (arg === '-d' && i + 1 < args.length) {
 			description = args[++i]!;
+		} else if (arg === '--format' && i + 1 < args.length) {
+			const value = args[++i]!;
+			if (value !== 'v0' && value !== 'v1') {
+				console.error(`unknown format: ${value}`);
+				printUsage();
+				return null;
+			}
+			format = value;
+		} else if (arg === '-p' && i + 1 < args.length) {
+			posPath = args[++i]!;
+		} else if (arg === '--signature' && i + 1 < args.length) {
+			signature = args[++i]!;
 		} else if (arg === '--stats' && i + 1 < args.length) {
 			const format = args[++i]!;
 			if (format === 'json' || format === 'csv' || format === 'console') {
@@ -70,6 +97,9 @@ function parseArgs(args: string[]): BuildOptions | null {
 		description,
 		lexiconPaths: lexiconArgs,
 		statsFormat,
+		format,
+		signature,
+		posPath,
 	};
 }
 
@@ -99,15 +129,29 @@ async function main() {
 		process.exit(0);
 	}
 
-	const { outputPath, matrixPath, description, lexiconPaths, statsFormat } =
-		options;
+	const {
+		outputPath,
+		matrixPath,
+		description,
+		lexiconPaths,
+		statsFormat,
+		format,
+		signature,
+		posPath,
+	} = options;
 
 	try {
 		const matrixContent = readFileSync(matrixPath, 'utf-8');
 		const progress = createProgress('matrix');
 		console.error();
 
-		let builder = systemBuilder();
+		let builder = systemBuilder({ format });
+		if (signature !== null) {
+			builder = builder.signature(signature);
+		}
+		if (posPath !== null) {
+			builder = builder.posTable(readFileSync(posPath, 'utf-8'));
+		}
 		builder = await builder.matrix(matrixContent);
 		builder = builder.description(description).progress(progress);
 

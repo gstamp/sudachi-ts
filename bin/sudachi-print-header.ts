@@ -28,7 +28,24 @@ function printHeader(filename: string): void {
 	const createTimeMs = Number(header.getCreateTime());
 	const createTimeDate = new Date(createTimeMs);
 	console.log(`createTime: ${createTimeDate.toISOString()}`);
+	console.log(`format: v${header.getFormatVersion()}`);
 	console.log(`description: ${header.getDescription()}`);
+	const v1 = header.getV1Description();
+	if (v1 !== null) {
+		if (v1.isSystemDictionary()) {
+			console.log(`signature: ${v1.signature}`);
+		} else {
+			console.log(`reference: ${v1.reference}`);
+		}
+		console.log(
+			`entries: ${v1.numTotalEntries} (${v1.numIndexedEntries} indexed)`,
+		);
+		console.log(`runtime costs: ${v1.isRuntimeCosts()}`);
+		console.log('blocks:');
+		for (const block of v1.blocks) {
+			console.log(`  ${block.name}: offset ${block.start}, size ${block.size}`);
+		}
+	}
 }
 
 function parseArgs(args: string[]): PrintHeaderOptions | null {

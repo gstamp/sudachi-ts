@@ -1,5 +1,7 @@
+import { BufReader } from './bufReader.js';
 import type { CharacterCategory } from './characterCategory.js';
 import { Connection } from './connection.js';
+import { Block, type Description } from './description.js';
 import type { Grammar } from './grammar.js';
 import { POS } from './pos.js';
 
@@ -67,6 +69,52 @@ export class GrammarImpl implements Grammar {
 			this._storageSize = 0;
 			this.charCategory = null;
 		}
+	}
+
+	/**
+	 * Load the grammar of a V1 dictionary from its `POS` and (optional)
+	 * `ConnMatrix` blocks. User dictionaries have no connection matrix, which
+	 * leaves the grammar invalid, like for legacy user dictionaries.
+	 */
+	static loadV1(bytes: Uint8Array, description: Description): GrammarImpl {
+		const grammar = new GrammarImpl();
+		const posReader = new BufReader(description.slice(bytes, Block.POS_TABLE));
+		const posSize = posReader.readInt16();
+		for (let i = 0; i < posSize; i++) {
+			const pos: string[] = [];
+			for (let j = 0; j < POS_DEPTH; j++) {
+				pos.push(posReader.readShortString());
+			}
+			grammar.posList.push(new POS(...pos));
+		}
+		grammar.originalPosSize = grammar.posList.length;
+
+		const matrixBytes = description.sliceOrNull(bytes, Block.CONNECTION_MATRIX);
+		if (matrixBytes !== null) {
+			const view = new DataView(
+				matrixBytes.buffer,
+				matrixBytes.byteOffset,
+				matrixBytes.byteLength,
+			);
+			const leftSize = view.getInt16(0, true);
+			const rightSize = view.getInt16(2, true);
+			const count = leftSize * rightSize;
+			if (4 + count * 2 > matrixBytes.byteLength) {
+				throw new Error('connection matrix block is truncated');
+			}
+			let matrix: Int16Array;
+			const start = matrixBytes.byteOffset + 4;
+			if (start % 2 === 0) {
+				matrix = new Int16Array(matrixBytes.buffer, start, count);
+			} else {
+				matrix = new Int16Array(count);
+				for (let i = 0; i < count; i++) {
+					matrix[i] = view.getInt16(4 + i * 2, true);
+				}
+			}
+			grammar.matrix = new Connection(matrix, leftSize, rightSize);
+		}
+		return grammar;
 	}
 
 	getPartOfSpeechSize(): number {

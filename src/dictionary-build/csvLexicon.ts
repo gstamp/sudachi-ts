@@ -10,7 +10,7 @@ import type { WriteDictionary } from './writeDictionary.js';
 
 const ARRAY_MAX_LENGTH = 127;
 const MIN_REQUIRED_NUMBER_OF_COLUMNS = 18;
-const UNICODE_LITERAL_PATTERN = /\\u([0-9a-fA-F]{4}|\\{[0-9a-fA-F]+})/g;
+const UNICODE_LITERAL_PATTERN = /\\u([0-9a-fA-F]{4}|\{[0-9a-fA-F]+\})/g;
 const ID_PATTERN = /^U?\d+$/;
 
 export class CsvLexicon implements WriteDictionary {

@@ -61,6 +61,7 @@ function createMockInputText(): InputText {
 		getCodePointsOffsetLength: () => 0,
 		codePointCount: () => 0,
 		canBow: () => true,
+		canOovBow: () => true,
 		getWordCandidateLength: () => 1,
 		getNextInOriginal: () => 0,
 		modifiedOffset: () => 0,
@@ -402,7 +403,9 @@ describe('PluginLoader', () => {
 	});
 
 	test('should resolve relative plugin modules with anchor', async () => {
-		const anchor = PathAnchor.filesystem(__dirname).andThen(PathAnchor.none());
+		const anchor = PathAnchor.filesystem(__dirname).andThen(
+			PathAnchor.filesystem(),
+		);
 		const loader = new PluginLoader(anchor);
 		const settings = new Settings({});
 

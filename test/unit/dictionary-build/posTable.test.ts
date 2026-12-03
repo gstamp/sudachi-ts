@@ -47,4 +47,36 @@ describe('POSTable', () => {
 		const list = posTable.getList();
 		expect(list.length).toBe(2);
 	});
+
+	describe('readEntries', () => {
+		test('loads a POS file with ids and rejects new POS', () => {
+			const table = new POSTable();
+			const read = table.readEntries(
+				'POS_ID,POS1,POS2,POS3,POS4,POS5,POS6\n1,名詞,普通名詞,一般,*,*,*\n0,代名詞,*,*,*,*,*\n',
+			);
+			expect(read).toBe(2);
+			expect(table.getId(new POS('代名詞', '*', '*', '*', '*', '*'))).toBe(0);
+			expect(
+				table.getId(new POS('名詞', '普通名詞', '一般', '*', '*', '*')),
+			).toBe(1);
+			expect(table.isNewPosAllowed()).toBe(false);
+			expect(() =>
+				table.getId(new POS('動詞', '*', '*', '*', '*', '*')),
+			).toThrow(/not present/);
+		});
+
+		test('loads a POS file without header or ids', () => {
+			const table = new POSTable();
+			expect(table.readEntries('代名詞,*,*,*,*,*\n副詞,*,*,*,*,*\n')).toBe(2);
+			expect(table.getPOS(1)?.toString()).toBe(
+				new POS('副詞', '*', '*', '*', '*', '*').toString(),
+			);
+		});
+
+		test('rejects gaps in POS ids', () => {
+			expect(() =>
+				new POSTable().readEntries('0,代名詞,*,*,*,*,*\n2,副詞,*,*,*,*,*\n'),
+			).toThrow(/gaps/);
+		});
+	});
 });

@@ -1,13 +1,39 @@
 import { readFile } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
+/**
+ * Decides where relative paths in the configuration (dictionaries, `char.def`,
+ * plugin modules, ...) are looked up.
+ *
+ * - {@link PathAnchor.none} does not look anything up: nothing exists for it.
+ * - {@link PathAnchor.filesystem} resolves paths relative to a directory, or
+ *   to the current working directory when called without one.
+ * - {@link PathAnchor.resources} resolves files shipped with this package.
+ *
+ * Anchors are combined with {@link PathAnchor.andThen}; the first anchor in
+ * which a path exists wins.
+ */
 export abstract class PathAnchor {
+	/** An anchor which does not search for files. */
 	static none(): PathAnchor {
 		return NoneAnchor.INSTANCE;
 	}
 
-	static filesystem(basePath: string): PathAnchor {
+	/**
+	 * An anchor resolving paths relative to `basePath`, or to the current
+	 * working directory if `basePath` is omitted.
+	 */
+	static filesystem(basePath = ''): PathAnchor {
 		return new FilesystemAnchor(basePath);
+	}
+
+	/**
+	 * Files shipped with the package (`char.def`, `unk.def`, ...), like the
+	 * classpath anchor of Java Sudachi.
+	 */
+	static resources(): PathAnchor {
+		return ResourceAnchor.INSTANCE;
 	}
 
 	static resolvePath(part: string): string {
@@ -28,8 +54,11 @@ export abstract class PathAnchor {
 	}
 
 	andThen(other: PathAnchor): PathAnchor {
-		if (this === other) {
+		if (this === other || other instanceof NoneAnchor) {
 			return this;
+		}
+		if (this instanceof NoneAnchor) {
+			return other;
 		}
 		return new ChainAnchor(this, other);
 	}
@@ -45,6 +74,10 @@ class NoneAnchor extends PathAnchor {
 
 	private constructor() {
 		super();
+	}
+
+	override async exists(_path: string): Promise<boolean> {
+		return false;
 	}
 
 	override toString(): string {
@@ -75,6 +108,18 @@ class FilesystemAnchor extends PathAnchor {
 
 	override toString(): string {
 		return `Filesystem{base=${this.basePath}}`;
+	}
+}
+
+class ResourceAnchor extends FilesystemAnchor {
+	static INSTANCE = new ResourceAnchor();
+
+	private constructor() {
+		super(fileURLToPath(new URL('../resources/', import.meta.url)));
+	}
+
+	override toString(): string {
+		return 'Resources{}';
 	}
 }
 

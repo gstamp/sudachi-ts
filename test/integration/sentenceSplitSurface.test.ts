@@ -279,7 +279,7 @@ describe.skipIf(!existsSync(FULL_DIC))(
 		let tokenizer: Tokenizes;
 		beforeAll(async () => {
 			const anchor = PathAnchor.filesystem(join(ROOT, 'src/resources')).andThen(
-				PathAnchor.none(),
+				PathAnchor.filesystem(),
 			);
 			const base = Config.parse(DEFAULT_CONFIG_JSON).anchoredWith(anchor);
 			const settings = base.getSettings().merge({
