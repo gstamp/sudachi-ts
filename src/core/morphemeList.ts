@@ -9,32 +9,68 @@ export class MorphemeList {
 	private readonly _path: LatticeNode[];
 	private readonly _grammar: Grammar | null;
 	private readonly _inputText: InputText;
+	private readonly _allowEmptyMorpheme: boolean;
 
 	constructor(
 		inputText: InputText,
 		path: LatticeNode[],
 		_mode: SplitMode,
-		_allowEmptyMorpheme = true,
+		allowEmptyMorpheme = true,
 		grammar: Grammar | null = null,
 	) {
 		this._inputText = inputText;
 		this._path = path;
+		this._allowEmptyMorpheme = allowEmptyMorpheme;
 		this._grammar = grammar;
 	}
 
 	get(index: number): Morpheme {
 		const node = this._path[index]!;
 		const wordInfo = node.getWordInfo();
-		const surface = wordInfo.getSurface();
+		const begin = this.getBegin(index);
+		const end = this.getEnd(index);
+		// Like Java Sudachi, the surface is the original input text, not the
+		// dictionary headword (which is in normalised form, e.g. "?" for "？").
+		const surface = this._inputText.getOriginalText().substring(begin, end);
 		return new MorphemeImpl(
-			this._inputText.getOriginalIndex(node.getBegin()),
-			this._inputText.getOriginalIndex(node.getEnd()),
+			begin,
+			end,
 			surface,
 			wordInfo,
 			node.getWordId(),
 			node.getDictionaryId(),
 			this._grammar,
 		);
+	}
+
+	/**
+	 * Begin offset of the morpheme at `index` in the original text. When one
+	 * original character was normalised into several (e.g. "…" to "..."), the
+	 * extra morphemes are zero-width at the end of that character.
+	 */
+	private getBegin(index: number): number {
+		const node = this._path[index]!;
+		const begin = this._inputText.getOriginalIndex(node.getBegin());
+		if (!this._allowEmptyMorpheme && index !== 0) {
+			const end = this._inputText.getOriginalIndex(node.getEnd());
+			if (begin === end) {
+				return this.getBegin(index - 1);
+			}
+		}
+		return begin;
+	}
+
+	/** End offset of the morpheme at `index` in the original text. */
+	private getEnd(index: number): number {
+		const node = this._path[index]!;
+		const end = this._inputText.getOriginalIndex(node.getEnd());
+		if (!this._allowEmptyMorpheme && index !== 0) {
+			const begin = this._inputText.getOriginalIndex(node.getBegin());
+			if (begin === end) {
+				return this.getEnd(index - 1);
+			}
+		}
+		return end;
 	}
 
 	size(): number {

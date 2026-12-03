@@ -14,12 +14,20 @@ import { dumpLattice } from './latticeDump.js';
 import type { Morpheme } from './morpheme.js';
 import type { MorphemeList } from './morphemeList.js';
 import { MorphemeList as MorphemeListImpl } from './morphemeList.js';
+import { hasNonBreakWord } from './nonBreakWord.js';
 import { SentenceSplittingLazyAnalysis } from './sentenceSplittingLazyAnalysis.js';
 import type { Tokenizer } from './tokenizer.js';
 import { SplitMode } from './tokenizer.js';
 import { UTF8InputTextBuilder } from './utf8InputText.js';
 
 const LEADING_WHITESPACE_PATTERN = /^\s+/u;
+
+/** Characters after a candidate EOS kept visible to the non-break check. */
+const NON_BREAK_LOOKAHEAD = 64;
+
+function isHighSurrogate(code: number): boolean {
+	return code >= 0xd800 && code <= 0xdbff;
+}
 
 export class JapaneseTokenizer implements Tokenizer {
 	private readonly grammar: Grammar;
@@ -105,14 +113,8 @@ export class JapaneseTokenizer implements Tokenizer {
 			}
 
 			const checker: NonBreakChecker = {
-				hasNonBreakWord: (eos: number): boolean => {
-					const bytes = this.buildInputText(
-						remaining.slice(0, eos),
-					).getByteText();
-					const results = this.lexicon.lookup(bytes, bytes.length - 1);
-					const result = results.next();
-					return !result.done;
-				},
+				hasNonBreakWord: (eos: number): boolean =>
+					this.hasNonBreakWordAt(remaining, eos),
 			};
 
 			const eos = this.sentenceDetector.getEos(remaining, checker);
@@ -213,6 +215,24 @@ export class JapaneseTokenizer implements Tokenizer {
 			plugin.rewrite(builder);
 		}
 		return builder.build();
+	}
+
+	/**
+	 * Checks whether a dictionary word spans the candidate sentence end `eos`
+	 * (an index into the original `text`), which cancels the split.
+	 */
+	private hasNonBreakWordAt(text: string, eos: number): boolean {
+		// The detector runs on the original text, but words are looked up in the
+		// normalised text, so measure EOS as the normalised byte length of the
+		// prefix. A "…" before EOS becomes "..." and EOS lands after all three dots.
+		const byteEOS = this.buildInputText(text.slice(0, eos)).getByteText()
+			.length;
+		let windowEnd = Math.min(text.length, eos + NON_BREAK_LOOKAHEAD);
+		if (isHighSurrogate(text.charCodeAt(windowEnd - 1))) {
+			windowEnd++;
+		}
+		const window = this.buildInputText(text.slice(0, windowEnd));
+		return hasNonBreakWord(this.lexicon, window, byteEOS);
 	}
 
 	private tokenizeSentence(mode: SplitMode, input: InputText): MorphemeList {

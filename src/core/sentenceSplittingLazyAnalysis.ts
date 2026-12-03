@@ -7,6 +7,7 @@ import {
 import type { InputText } from './inputText.js';
 import type { Morpheme } from './morpheme.js';
 import type { MorphemeList } from './morphemeList.js';
+import { hasNonBreakWord } from './nonBreakWord.js';
 import type { SplitMode } from './tokenizer.js';
 import { UTF8InputTextBuilder } from './utf8InputText.js';
 
@@ -156,23 +157,6 @@ export class SentenceSplittingLazyAnalysis
 	hasNonBreakWord(length: number): boolean {
 		const inp = this.input;
 		const byteEOS = inp.getCodePointsOffsetLength(0, this.bos + length);
-		const bytes = inp.getByteText();
-
-		// Check the last 64 bytes before the potential boundary
-		const startIdx = Math.max(0, byteEOS - 64);
-		for (let i = startIdx; i < byteEOS; i++) {
-			const results = this.lexicon.lookup(bytes, i);
-			for (const result of results) {
-				const [_wordId, wordLength] = result;
-				if (
-					wordLength > byteEOS ||
-					(wordLength === byteEOS &&
-						this.bos + length - inp.modifiedOffset(i) > 1)
-				) {
-					return true;
-				}
-			}
-		}
-		return false;
+		return hasNonBreakWord(this.lexicon, inp, byteEOS);
 	}
 }

@@ -26,7 +26,9 @@ export class UTF8InputTextBuilder implements InputTextBuilder {
 				if (i < text.length) {
 					const nextChar = text.charCodeAt(i);
 					if (this.isLowSurrogate(nextChar)) {
-						result.push(i);
+						// One entry per UTF-16 unit, as in Java: the high surrogate maps
+						// to the character start, the low surrogate to its end.
+						result.push(i - 1, i + 1);
 					} else {
 						throw new Error('invalid UTF-16 surrogate detected');
 					}
