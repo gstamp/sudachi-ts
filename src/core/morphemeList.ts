@@ -25,10 +25,15 @@ export class MorphemeList {
 	get(index: number): Morpheme {
 		const node = this._path[index]!;
 		const wordInfo = node.getWordInfo();
-		const surface = wordInfo.getSurface();
+		const begin = this._inputText.getOriginalIndex(node.getBegin());
+		const end = this._inputText.getOriginalIndex(node.getEnd());
+		// As in Java Sudachi, the surface is the original input text covered by
+		// the morpheme, not the (normalised) dictionary surface. Morphemes whose
+		// original range is empty (e.g. the extra "." from "…" -> "...") get "".
+		const surface = this._inputText.getOriginalText().slice(begin, end);
 		return new MorphemeImpl(
-			this._inputText.getOriginalIndex(node.getBegin()),
-			this._inputText.getOriginalIndex(node.getEnd()),
+			begin,
+			end,
 			surface,
 			wordInfo,
 			node.getWordId(),
