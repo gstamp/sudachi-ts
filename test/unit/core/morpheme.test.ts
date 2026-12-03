@@ -50,7 +50,10 @@ test('Morpheme: should split', () => {
 });
 
 test('MorphemeList: should create empty list', () => {
-	const mockInput = { getOriginalIndex: (i: number) => i } as any;
+	const mockInput = {
+		getOriginalIndex: (i: number) => i,
+		getOriginalText: () => 'test',
+	} as any;
 	const list = new MorphemeList(mockInput, [], SplitMode.C, true);
 
 	expect(list.size()).toBe(0);
@@ -65,7 +68,10 @@ test('MorphemeList: should create list with nodes', () => {
 	node.setRange(0, 4);
 	node.totalCost = 100;
 
-	const mockInput = { getOriginalIndex: (i: number) => i } as any;
+	const mockInput = {
+		getOriginalIndex: (i: number) => i,
+		getOriginalText: () => 'test',
+	} as any;
 	const list = new MorphemeList(mockInput, [node], SplitMode.C, true);
 
 	expect(list.size()).toBe(1);
@@ -112,6 +118,38 @@ test('MorphemeList: should iterate', () => {
 	expect(morphemes[0]?.surface()).toBe('test');
 });
 
+test('MorphemeList: surface comes from the original text, not the headword', () => {
+	// Normalised "..." (3 bytes) comes from the single original character "…".
+	const dots = new WordInfo('.', 1, 0, '.', '.', '.');
+	const nodes = [0, 1, 2].map((b) => {
+		const node = new LatticeNodeImpl(null, 1, 2, 100, 10);
+		node.setWordInfo(dots);
+		node.setRange(b, b + 1);
+		return node;
+	});
+	const byteToOriginal = [0, 1, 1, 1];
+	const mockInput = {
+		getOriginalIndex: (i: number) => byteToOriginal[i],
+		getOriginalText: () => '…',
+	} as any;
+
+	const list = new MorphemeList(mockInput, nodes, SplitMode.C, true);
+	expect([...list].map((m) => [m.surface(), m.begin(), m.end()])).toEqual([
+		['…', 0, 1],
+		['', 1, 1],
+		['', 1, 1],
+	]);
+	expect(list.get(1).normalizedForm()).toBe('.');
+
+	// Without empty morphemes, zero-width ones reuse the previous range.
+	const noEmpty = new MorphemeList(mockInput, nodes, SplitMode.C, false);
+	expect([...noEmpty].map((m) => [m.surface(), m.begin(), m.end()])).toEqual([
+		['…', 0, 1],
+		['…', 0, 1],
+		['…', 0, 1],
+	]);
+});
+
 test('MorphemeList: should calculate internal cost', () => {
 	const wordInfo = new WordInfo('test', 4, 0, 'test', 'test', 'test');
 
@@ -125,7 +163,10 @@ test('MorphemeList: should calculate internal cost', () => {
 	node2.setRange(4, 8);
 	node2.totalCost = 300;
 
-	const mockInput = { getOriginalIndex: (i: number) => i } as any;
+	const mockInput = {
+		getOriginalIndex: (i: number) => i,
+		getOriginalText: () => 'test',
+	} as any;
 	const list = new MorphemeList(mockInput, [node1, node2], SplitMode.C, true);
 	const cost = list.getInternalCost();
 
@@ -140,7 +181,10 @@ test('MorphemeList: should split', () => {
 	node.setRange(0, 4);
 	node.totalCost = 100;
 
-	const mockInput = { getOriginalIndex: (i: number) => i } as any;
+	const mockInput = {
+		getOriginalIndex: (i: number) => i,
+		getOriginalText: () => 'test',
+	} as any;
 	const list = new MorphemeList(mockInput, [node], SplitMode.C, true);
 	const splitList = list.split(SplitMode.A);
 

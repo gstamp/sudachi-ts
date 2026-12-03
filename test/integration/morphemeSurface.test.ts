@@ -179,18 +179,21 @@ describeIfSystemDic('Morpheme.surface() returns original input text', () => {
 	test('tokenizeSentences: each sentence reproduces its original text', () => {
 		const text = '本当？はい。雨です！';
 		const sentences = [...tokenizer.tokenizeSentences(SplitMode.C, text)];
-		// The sentence detector does not break after ？ when hiragana follows.
+		// As in Java Sudachi, the text splits after ？ as well as after 。 and ！.
 		expect(sentences.map((s) => joined(s))).toEqual([
-			'本当？はい。',
+			'本当？',
+			'はい。',
 			'雨です！',
 		]);
 		expect(spans(sentences[0]!)).toEqual([
 			{ surface: '本当', begin: 0, end: 2 },
 			{ surface: '？', begin: 2, end: 3 },
-			{ surface: 'はい', begin: 3, end: 5 },
-			{ surface: '。', begin: 5, end: 6 },
 		]);
 		expect(spans(sentences[1]!)).toEqual([
+			{ surface: 'はい', begin: 0, end: 2 },
+			{ surface: '。', begin: 2, end: 3 },
+		]);
+		expect(spans(sentences[2]!)).toEqual([
 			{ surface: '雨', begin: 0, end: 1 },
 			{ surface: 'です', begin: 1, end: 3 },
 			{ surface: '！', begin: 3, end: 4 },
