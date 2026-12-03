@@ -87,14 +87,16 @@ test('MorphemeList: should get morpheme', () => {
 
 	const mockInput = {
 		getOriginalIndex: (i: number) => i,
-		getOriginalText: () => 'test',
+		getOriginalText: () => 'ＴＥＳＴ',
 	} as any;
 	const list = new MorphemeList(mockInput, [node], SplitMode.C, true);
 	const morpheme = list.get(0);
 
 	expect(morpheme.begin()).toBe(0);
 	expect(morpheme.end()).toBe(4);
-	expect(morpheme.surface()).toBe('test');
+	// surface comes from the original input text, not the dictionary surface
+	expect(morpheme.surface()).toBe('ＴＥＳＴ');
+	expect(morpheme.dictionaryForm()).toBe('test');
 });
 
 test('MorphemeList: should iterate', () => {

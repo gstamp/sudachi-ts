@@ -29,8 +29,9 @@ export class MorphemeList {
 		const wordInfo = node.getWordInfo();
 		const begin = this.getBegin(index);
 		const end = this.getEnd(index);
-		// Like Java Sudachi, the surface is the original input text, not the
-		// dictionary headword (which is in normalised form, e.g. "?" for "？").
+		// As in Java Sudachi, the surface is the original input text covered by
+		// the morpheme, not the (normalised) dictionary surface. Morphemes whose
+		// original range is empty (e.g. the extra "." from "…" -> "...") get "".
 		const surface = this._inputText.getOriginalText().substring(begin, end);
 		return new MorphemeImpl(
 			begin,
