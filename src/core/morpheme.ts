@@ -1,5 +1,7 @@
 import type { Grammar } from '../dictionary/grammar.js';
+import type { Lexicon } from '../dictionary/lexicon.js';
 import type { WordInfo } from '../dictionary/wordInfo.js';
+import { referencedMorpheme } from './referencedMorpheme.js';
 import type { SplitMode } from './tokenizer.js';
 
 export interface Morpheme {
@@ -19,6 +21,25 @@ export interface Morpheme {
 
 	readingForm(): string;
 
+	/**
+	 * The dictionary entry of the normalized form, giving access to its part
+	 * of speech, reading and so on. Returns this morpheme if it is OOV or is
+	 * its own normalized form.
+	 *
+	 * The returned morpheme is independent of the analysis: its offsets are
+	 * `0..surface().length`.
+	 */
+	normalizedFormMorpheme(): Morpheme;
+
+	/**
+	 * The dictionary entry of the dictionary form (lemma), e.g. 行く for 行っ.
+	 * Returns this morpheme if it is OOV or is its own dictionary form.
+	 *
+	 * The returned morpheme is independent of the analysis: its offsets are
+	 * `0..surface().length`.
+	 */
+	dictionaryFormMorpheme(): Morpheme;
+
 	split(mode: SplitMode): Morpheme[];
 
 	isOOV(): boolean;
@@ -28,6 +49,9 @@ export interface Morpheme {
 	getDictionaryId(): number;
 
 	getSynonymGroupIds(): number[];
+
+	/** User data of the dictionary entry (V1 dictionaries), or `''`. */
+	getUserData(): string;
 }
 
 export class MorphemeImpl implements Morpheme {
@@ -39,6 +63,7 @@ export class MorphemeImpl implements Morpheme {
 	private readonly _dictionaryId: number;
 	private readonly _grammar: Grammar | null;
 	private _split?: (mode: SplitMode) => Morpheme[];
+	private readonly _lexicon: Lexicon | null;
 
 	constructor(
 		begin: number,
@@ -49,6 +74,7 @@ export class MorphemeImpl implements Morpheme {
 		dictionaryId: number,
 		grammar: Grammar | null = null,
 		split?: (mode: SplitMode) => Morpheme[],
+		lexicon: Lexicon | null = null,
 	) {
 		this._begin = begin;
 		this._end = end;
@@ -58,6 +84,7 @@ export class MorphemeImpl implements Morpheme {
 		this._dictionaryId = dictionaryId;
 		this._grammar = grammar;
 		this._split = split;
+		this._lexicon = lexicon;
 	}
 
 	begin(): number {
@@ -97,6 +124,14 @@ export class MorphemeImpl implements Morpheme {
 		return this._wordInfo.getReadingForm();
 	}
 
+	normalizedFormMorpheme(): Morpheme {
+		return referencedMorpheme(this, this._grammar, this._lexicon, 'normalized');
+	}
+
+	dictionaryFormMorpheme(): Morpheme {
+		return referencedMorpheme(this, this._grammar, this._lexicon, 'dictionary');
+	}
+
 	split(mode: SplitMode): Morpheme[] {
 		if (this._split) {
 			return this._split(mode);
@@ -118,6 +153,10 @@ export class MorphemeImpl implements Morpheme {
 
 	getSynonymGroupIds(): number[] {
 		return this._wordInfo.getSynonymGroupIds();
+	}
+
+	getUserData(): string {
+		return this._wordInfo.getUserData();
 	}
 
 	getWordInfo(): WordInfo {

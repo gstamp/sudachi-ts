@@ -1,12 +1,32 @@
 # Configuration Guide
 
-Complete guide to configuring Sudachi-TS.
+How to configure dictionaries and plugins in Sudachi-TS.
 
 ## Configuration File
 
-Sudachi-TS uses JSON configuration files (default: `sudachi.json`). The configuration file can be placed in your project root or specified explicitly.
+A configuration is a JSON object, usually stored in `sudachi.json`. The format
+follows Java Sudachi's `sudachi.json`, so most Java configurations work
+unchanged.
 
-## Basic Configuration
+```typescript
+import { Dictionary } from 'sudachi-ts';
+
+// From a file: relative paths are resolved against the file's directory
+const dictionary = await Dictionary.load('./sudachi.json');
+
+// Without a path, ./sudachi.json is used if it exists
+const fallback = await Dictionary.load();
+```
+
+A configuration can also be built in code:
+
+```typescript
+import { Dictionary } from 'sudachi-ts';
+import { Config } from 'sudachi-ts/config';
+
+const config = Config.parse(JSON.stringify({ systemDict: './system.dic' }));
+const dictionary = await Dictionary.load(config);
+```
 
 ### Minimal Configuration
 
@@ -16,923 +36,424 @@ Sudachi-TS uses JSON configuration files (default: `sudachi.json`). The configur
 }
 ```
 
-### Complete Configuration
+Every plugin list you leave out uses the built-in default plugins (see
+[Default Plugins](#default-plugins)), so this is a complete configuration.
+
+### Complete Example
 
 ```json
 {
   "systemDict": "system_core.dic",
-  "userDicts": [
-    "user.dic",
-    "custom.dic"
-  ],
-  "characterDefinitionFile": "char.def",
+  "userDict": ["user.dic", "custom.dic"],
+  "enableDefaultCompoundParticles": true,
   "inputTextPlugin": [
+    { "class": "com.worksap.nlp.sudachi.DefaultInputTextPlugin" },
     {
-      "className": "sudachi-ts/plugins/inputText/defaultInputTextPlugin.js",
-      "settings": {
-        "normalize": true
-      }
+      "class": "com.worksap.nlp.sudachi.ProlongedSoundMarkInputTextPlugin",
+      "prolongedSoundMarks": ["ー", "-", "⁓", "〜", "〰"],
+      "replacementSymbol": "ー"
     }
   ],
   "oovProviderPlugin": [
+    { "class": "com.worksap.nlp.sudachi.CounterAliasOovProviderPlugin" },
     {
-      "className": "sudachi-ts/plugins/oov/counterAliasOovProviderPlugin.js"
+      "class": "com.worksap.nlp.sudachi.MeCabOovProviderPlugin",
+      "charDef": "char.def",
+      "unkDef": "unk.def"
     },
     {
-      "className": "sudachi-ts/plugins/oov/meCabOovProviderPlugin.js",
-      "settings": {
-        "oovPOS": "名詞,未知語,一般,*"
-      }
+      "class": "com.worksap.nlp.sudachi.SimpleOovProviderPlugin",
+      "oovPOS": ["名詞", "普通名詞", "一般", "*", "*", "*"],
+      "leftId": 0,
+      "rightId": 0,
+      "cost": 30000
     }
   ],
   "pathRewritePlugin": [
+    { "class": "com.worksap.nlp.sudachi.JoinNumericPlugin", "enableNormalize": true },
     {
-      "className": "sudachi-ts/plugins/pathRewrite/joinNumericPlugin.js",
-      "settings": {
-        "minLength": 1
-      }
-    }
-  ],
-  "editConnectionCostPlugin": [
-    {
-      "className": "sudachi-ts/plugins/connection/editConnectionCostPlugin.js",
-      "settings": {
-        "editRules": [
-          "名詞,*,*,* > 動詞,*,*,* = 5000"
-        ]
-      }
+      "class": "com.worksap.nlp.sudachi.JoinKatakanaOovPlugin",
+      "oovPOS": ["名詞", "普通名詞", "一般", "*", "*", "*"],
+      "minLength": 3
     }
   ]
 }
 ```
 
-## Configuration Options
+## Dictionary Settings
 
-### Dictionary Settings
+### systemDict
 
-#### systemDict (required)
-
-Path to the system dictionary file.
-
-```json
-{
-  "systemDict": "/path/to/system_core.dic"
-}
-```
+Path to the system dictionary. Both the V1 format (SudachiDict 20260723.1 and
+later) and the legacy V0 format are supported; the format is detected
+automatically.
 
 **Type**: `string`
+**Default**: `"system.dic"`
 
-#### userDicts (optional)
+### userDict
 
-Array of user dictionary paths.
+User dictionary paths, loaded in order. A user dictionary must have the same
+format as the system dictionary, and a V1 user dictionary must have been built
+against this system dictionary (its signature is checked). At most 15 user
+dictionaries can be loaded, including the built-in compound-particle
+dictionary.
 
 ```json
 {
-  "userDicts": [
-    "/path/to/user.dic",
-    "/path/to/custom.dic"
-  ]
+  "userDict": ["user.dic", "/path/to/custom.dic"]
 }
 ```
 
 **Type**: `string[]`
-
 **Default**: `[]`
 
-#### enableDefaultCompoundParticles (optional)
+### enableDefaultCompoundParticles
 
-Automatically loads a built-in lightweight user lexicon for common compound particles
-and conjunction-like forms (for example: `かも`, `のか`, `だから`).
-
-```json
-{
-  "enableDefaultCompoundParticles": true
-}
-```
+Loads a small built-in user dictionary for common compound particles and
+conjunction-like forms such as `かも`, `のか` and `だから`, so they are
+tokenized as single morphemes. Set it to `false` to keep tokenization closer to
+the raw system dictionary.
 
 **Type**: `boolean`
-
 **Default**: `true`
 
-This setting controls whether the built-in compound-particle lexicon is loaded.
-Disabling it keeps tokenization closer to the raw system dictionary.
+### characterDefinitionFile
 
-#### characterDefinitionFile (optional)
-
-Path to character definition file for OOV handling.
-
-```json
-{
-  "characterDefinitionFile": "char.def"
-}
-```
+The character definition file. It assigns categories such as NUMERIC, KANJI
+or KATAKANA to characters, which the analysis and several plugins rely on.
 
 **Type**: `string`
+**Default**: `"char.def"` (the copy shipped with the package is used when no
+other file is found; see [Path Resolution](#path-resolution))
 
-**Default**: `char.def`
+## Plugin Settings
 
-### Plugin Settings
+Plugins are configured in four lists:
 
-#### inputTextPlugin (optional)
+| Key | Runs | Default |
+| --- | --- | --- |
+| `inputTextPlugin` | Before analysis; normalizes the input text | `DefaultInputTextPlugin` |
+| `oovProviderPlugin` | During analysis; creates candidates for unknown words | `CounterAliasOovProviderPlugin`, `MeCabOovProviderPlugin`, `SimpleOovProviderPlugin` |
+| `pathRewritePlugin` | After analysis; rewrites the best path | `JoinNumericPlugin`, `JoinKatakanaOovPlugin` |
+| `editConnectionCostPlugin` | Once, at load time; edits connection costs | none |
 
-List of input text plugins for preprocessing.
-
-```json
-{
-  "inputTextPlugin": [
-    {
-      "className": "./plugins/myInputPlugin.js",
-      "settings": {
-        "option1": "value1",
-        "option2": true
-      }
-    }
-  ]
-}
-```
-
-**Type**: `Array<{ className: string, settings: object }>`
-
-**Default**: `[]`
-
-#### oovProviderPlugin (optional)
-
-List of OOV (Out-of-Vocabulary) provider plugins.
-
-The default Sudachi-TS configuration includes `CounterAliasOovProviderPlugin`
-ahead of the standard OOV providers. It adds counter candidates such as
-`こ -> 個` only when they appear immediately after a numeric expression, which
-prevents incorrect paths like `1 / こく / ださい`.
-
-```json
-{
-  "oovProviderPlugin": [
-    {
-      "className": "./plugins/myOovPlugin.js",
-      "settings": {
-        "minLength": 1,
-        "maxLength": 2,
-        "cost": 30000
-      }
-    }
-  ]
-}
-```
-
-**Type**: `Array<{ className: string, settings: object }>`
-
-**Default**: `[]`
-
-#### pathRewritePlugin (optional)
-
-List of path rewrite plugins for post-processing.
+Each entry is an object with a `class` key. The plugin's settings are the other
+keys of the same object:
 
 ```json
 {
   "pathRewritePlugin": [
     {
-      "className": "./plugins/myRewritePlugin.js",
-      "settings": {
-        "minLength": 2
-      }
+      "class": "com.worksap.nlp.sudachi.JoinKatakanaOovPlugin",
+      "oovPOS": ["名詞", "普通名詞", "一般", "*", "*", "*"],
+      "minLength": 3
     }
   ]
 }
 ```
 
-**Type**: `Array<{ className: string, settings: object }>`
+A list in the configuration replaces the default list for that kind of plugin.
+It is not merged with it.
 
-**Default**: `[]`
+### Plugin class names
 
-#### editConnectionCostPlugin (optional)
+`class` can be:
 
-List of connection cost editing plugins.
+- The name of a built-in plugin, either as the Java class name
+  (`com.worksap.nlp.sudachi.MeCabOovProviderPlugin`) or the short name
+  (`MeCabOovProviderPlugin`).
+- A path to a JavaScript module, starting with `./`, `../` or `/`. Relative
+  paths are resolved against the directory of the configuration file. Use an
+  absolute path in configurations built with `Config.parse`.
+- A package specifier (`my-sudachi-plugins`), imported with `import()`.
+
+A module may export the plugin class under any name, or as its default export.
+See the [Plugin Development Guide](./PLUGINS.md) for writing plugins.
+
+## Built-in Plugins
+
+### DefaultInputTextPlugin
+
+Normalizes the input: lowercases letters, applies Unicode NFKC and replaces
+characters according to a rewrite definition file.
+
+| Setting | Type | Default |
+| --- | --- | --- |
+| `rewriteDef` | path | built-in `rewrite.def` |
+
+### ProlongedSoundMarkInputTextPlugin
+
+Collapses runs of prolonged sound marks into one character.
+
+| Setting | Type | Default |
+| --- | --- | --- |
+| `prolongedSoundMarks` | `string[]` | `[]` |
+| `replacementSymbol` | `string` | `"ー"` |
+
+### IgnoreYomiganaPlugin
+
+Removes readings written in brackets after kanji, such as `徳島（とくしま）`.
+
+| Setting | Type | Default |
+| --- | --- | --- |
+| `leftBrackets` | `string[]` | `[]` |
+| `rightBrackets` | `string[]` | `[]` |
+| `maxYomiganaLength` | `number` | `4` |
+
+```json
+{
+  "class": "com.worksap.nlp.sudachi.IgnoreYomiganaPlugin",
+  "leftBrackets": ["(", "（"],
+  "rightBrackets": [")", "）"],
+  "maxYomiganaLength": 4
+}
+```
+
+### CounterAliasOovProviderPlugin
+
+Adds counter candidates for kana aliases right after a number, by borrowing
+the canonical counter entry from the dictionary. For example, `1こ` gets a
+`こ` candidate normalized to `個`, and `3にん` a `にん` candidate normalized to
+`人`. This prevents paths such as `1 / こく / ださい` for `1こください`.
+
+No settings. Aliases are only used for counters present in the dictionary.
+
+### MeCabOovProviderPlugin
+
+Creates unknown-word candidates by character category, like MeCab.
+
+| Setting | Type | Default |
+| --- | --- | --- |
+| `charDef` | path | `"char.def"` |
+| `unkDef` | path | `"unk.def"` |
+| `userPOS` | `"forbid"` \| `"allow"` | `"forbid"` |
+
+If `char.def` and `unk.def` are not found next to the configuration or in the
+working directory, the copies shipped with the package are used. Every POS used
+in `unk.def` must exist in the system dictionary unless `userPOS` is `"allow"`.
+
+### SimpleOovProviderPlugin
+
+Fallback for positions where no other candidate exists: creates one unknown
+word there so analysis can continue.
+
+| Setting | Type | Default |
+| --- | --- | --- |
+| `oovPOS` | `string[]` (6 items) | required |
+| `leftId` | `number` | `0` |
+| `rightId` | `number` | `0` |
+| `cost` | `number` | `0` |
+| `userPOS` | `"forbid"` \| `"allow"` | `"forbid"` |
+
+### RegexOovProviderPlugin
+
+Creates unknown-word candidates for text matching a regular expression.
+
+| Setting | Type | Default |
+| --- | --- | --- |
+| `regex` | `string` | required |
+| `oovPOS` (or `pos`) | `string[]` | required |
+| `leftId`, `rightId`, `cost` | `number` | required |
+| `maxLength` | `number` | `32` |
+| `boundaries` | `"strict"` \| `"relaxed"` | `"strict"` |
+| `userPOS` | `"forbid"` \| `"allow"` | `"forbid"` |
+
+```json
+{
+  "class": "com.worksap.nlp.sudachi.RegexOovProviderPlugin",
+  "regex": "^[A-Za-z0-9_]+",
+  "oovPOS": ["名詞", "普通名詞", "一般", "*", "*", "*"],
+  "leftId": 5139,
+  "rightId": 5139,
+  "cost": 3500
+}
+```
+
+### JoinNumericPlugin
+
+Joins numbers that were split into several morphemes (`1`, `2`, `3` →
+`123`, kanji numerals included). With `enableNormalize`, the normalized form
+is the number in Arabic digits.
+
+| Setting | Type | Default |
+| --- | --- | --- |
+| `enableNormalize` | `boolean` | `true` |
+
+### JoinKatakanaOovPlugin
+
+Joins runs of katakana that include an unknown word into one unknown word.
+
+| Setting | Type | Default |
+| --- | --- | --- |
+| `oovPOS` | `string[]` (6 items) | required |
+| `minLength` | `number` | `1` |
+
+### InhibitConnectionPlugin
+
+Forbids connections between pairs of connection ids.
+
+| Setting | Type | Default |
+| --- | --- | --- |
+| `inhibitedPair` | `number[][]` | `[]` |
+
+Each pair is `[left, right]`: the right connection id of the preceding word and
+the left connection id of the following word.
+
+```json
+{
+  "editConnectionCostPlugin": [
+    { "class": "com.worksap.nlp.sudachi.InhibitConnectionPlugin", "inhibitedPair": [[5, 7]] }
+  ]
+}
+```
+
+### TargetedConnectionCostPlugin
+
+Sets the connection cost between two specific dictionary entries. The entries
+are looked up by surface, POS and reading when the dictionary is loaded, so the
+rule keeps working across dictionary rebuilds as long as the entries exist.
 
 ```json
 {
   "editConnectionCostPlugin": [
     {
-      "className": "./plugins/myConnectionPlugin.js",
-      "settings": {
-        "editRules": [
-          "名詞,*,*,* > 動詞,*,*,* = 5000",
-          "助詞,*,*,* > 名詞,*,*,* = 2000"
-        ]
-      }
+      "class": "com.worksap.nlp.sudachi.TargetedConnectionCostPlugin",
+      "rules": [
+        {
+          "left": {
+            "surface": "いなか",
+            "pos": ["名詞", "普通名詞", "一般", "*", "*", "*"],
+            "reading": "イナカ"
+          },
+          "right": {
+            "surface": "の",
+            "pos": ["助詞", "格助詞", "*", "*", "*", "*"],
+            "reading": "ノ"
+          },
+          "cost": -3000
+        }
+      ]
     }
   ]
 }
 ```
 
-**Type**: `Array<{ className: string, settings: object }>`
+Each rule needs `left`, `right` and `cost`. Each side needs `surface`, `pos` and
+`reading`. Loading fails if an entry is not in the dictionary.
 
-**Default**: `[]`
+### Output formatters
 
-### Split Mode Settings
+`SimpleMorphemeFormatter` and `WordSegmentationFormatter` format output for the
+`sudachi` command line tool. They are selected with its options and are not
+part of the configuration file.
 
-#### splitMode (optional)
+## Default Plugins
 
-Default split mode for tokenization.
-
-```json
-{
-  "splitMode": "C"
-}
-```
-
-**Type**: `"A"` | `"B"` | `"C"`
-
-**Default**: `"C"`
-
-- **A**: Shortest possible segmentation
-- **B**: Medium segmentation
-- **C**: Longest possible segmentation
-
-### Resource Settings
-
-#### resourcePath (optional)
-
-Base path for resource files.
-
-```json
-{
-  "resourcePath": "/path/to/resources"
-}
-```
-
-**Type**: `string`
-
-**Default**: Current directory
-
-### Output Settings
-
-#### outputFormat (optional)
-
-Default output format for morphemes.
-
-```json
-{
-  "outputFormat": "wakati"
-}
-```
-
-**Type**: `"wakati"` | `"json"` | `"mecab"`
-
-**Default**: `null` (uses morpheme objects)
-
-## Built-in Plugin Configurations
-
-### Default Input Text Plugin
-
-Normalizes input text before tokenization.
+The defaults match Java Sudachi's default configuration, plus the counter alias
+plugin:
 
 ```json
 {
   "inputTextPlugin": [
-    {
-      "className": "sudachi-ts/plugins/inputText/defaultInputTextPlugin.js",
-      "settings": {
-        "normalize": true
-      }
-    }
-  ]
-}
-```
-
-**Settings**:
-- `normalize` (boolean): Enable/disable normalization (default: `true`)
-
-### Prolonged Sound Mark Plugin
-
-Normalizes prolonged sound marks.
-
-```json
-{
-  "inputTextPlugin": [
-    {
-      "className": "sudachi-ts/plugins/inputText/prolongedSoundMarkPlugin.js",
-      "settings": {
-        "normalize": true
-      }
-    }
-  ]
-}
-```
-
-**Settings**:
-- `normalize` (boolean): Enable/disable normalization (default: `true`)
-
-### Ignore Yomigana Plugin
-
-Removes reading annotations (yomigana).
-
-```json
-{
-  "inputTextPlugin": [
-    {
-      "className": "sudachi-ts/plugins/inputText/ignoreYomiganaPlugin.js",
-      "settings": {
-        "removeParens": true
-      }
-    }
-  ]
-}
-```
-
-**Settings**:
-- `removeParens` (boolean): Remove parentheses around yomigana (default: `true`)
-
-### MeCab OOV Provider Plugin
-
-MeCab-compatible OOV handling.
-
-```json
-{
+    { "class": "com.worksap.nlp.sudachi.DefaultInputTextPlugin" }
+  ],
   "oovProviderPlugin": [
+    { "class": "com.worksap.nlp.sudachi.CounterAliasOovProviderPlugin" },
     {
-      "className": "sudachi-ts/plugins/oov/meCabOovProviderPlugin.js",
-      "settings": {
-        "oovPOS": "名詞,未知語,一般,*",
-        "cost": 5000
-      }
-    }
-  ]
-}
-```
-
-**Settings**:
-- `oovPOS` (string): Part-of-speech for OOV words (default: `"名詞,未知語,一般,*"`)
-- `cost` (number): Base cost for OOV words (default: `5000`)
-
-### Counter Alias OOV Provider Plugin
-
-Adds same-length counter candidates for kana aliases in numeric contexts by
-borrowing the canonical counter entry from the loaded dictionary.
-
-Examples:
-- `1こ` adds a `こ` candidate normalized to `個`
-- `3にん` can add a `にん` candidate normalized to `人`
-- aliases are only considered immediately after a numeric expression
-
-```json
-{
-  "oovProviderPlugin": [
+      "class": "com.worksap.nlp.sudachi.MeCabOovProviderPlugin",
+      "charDef": "char.def",
+      "unkDef": "unk.def"
+    },
     {
-      "className": "sudachi-ts/plugins/oov/counterAliasOovProviderPlugin.js"
+      "class": "com.worksap.nlp.sudachi.SimpleOovProviderPlugin",
+      "oovPOS": ["名詞", "普通名詞", "一般", "*", "*", "*"],
+      "cost": 30000
     }
-  ]
-}
-```
-
-**Settings**:
-- None. The built-in alias table is data-driven and activates only for counters present in the loaded dictionary.
-
-### Simple OOV Provider Plugin
-
-Simple fallback OOV handling.
-
-In plain terms: if Sudachi cannot find any word candidate at the current
-position, this plugin creates one OOV token at that position so tokenization can
-continue. It can also trigger at whitespace/newline boundaries.
-
-```json
-{
-  "oovProviderPlugin": [
-    {
-      "className": "sudachi-ts/plugins/oov/simpleOovProviderPlugin.js",
-      "settings": {
-        "oovPOS": ["名詞", "普通名詞", "一般", "*", "*", "*"],
-        "leftId": 0,
-        "rightId": 0,
-        "cost": 30000
-      }
-    }
-  ]
-}
-```
-
-**Settings**:
-- `oovPOS` (`string[]`): POS for generated OOV tokens (6 elements)
-- `leftId` (number): Left connection ID
-- `rightId` (number): Right connection ID
-- `cost` (number): Cost for OOV words (default: `30000`)
-
-### Join Numeric Plugin
-
-Joins numeric sequences.
-
-```json
-{
+  ],
   "pathRewritePlugin": [
+    { "class": "com.worksap.nlp.sudachi.JoinNumericPlugin" },
     {
-      "className": "sudachi-ts/plugins/pathRewrite/joinNumericPlugin.js",
-      "settings": {
-        "minLength": 1,
-        "joinKanjiNumeric": true
-      }
+      "class": "com.worksap.nlp.sudachi.JoinKatakanaOovPlugin",
+      "oovPOS": ["名詞", "普通名詞", "一般", "*", "*", "*"],
+      "minLength": 3
     }
   ]
 }
-```
-
-**Settings**:
-- `minLength` (number): Minimum length to join (default: `1`)
-- `joinKanjiNumeric` (boolean): Join kanji numerics (default: `true`)
-
-### Join Katakana OOV Plugin
-
-Joins katakana OOV sequences.
-
-```json
-{
-  "pathRewritePlugin": [
-    {
-      "className": "sudachi-ts/plugins/pathRewrite/joinKatakanaOovPlugin.js",
-      "settings": {
-        "minLength": 2,
-        "maxLength": 10
-      }
-    }
-  ]
-}
-```
-
-**Settings**:
-- `minLength` (number): Minimum length to join (default: `2`)
-- `maxLength` (number): Maximum length to join (default: `10`)
-
-### Edit Connection Cost Plugin
-
-Modifies connection costs between morphemes.
-
-```json
-{
-  "editConnectionCostPlugin": [
-    {
-      "className": "sudachi-ts/plugins/connection/editConnectionCostPlugin.js",
-      "settings": {
-        "editRules": [
-          "名詞,*,*,* > 動詞,*,*,* = 5000",
-          "助詞,*,*,* > 名詞,*,*,* = 2000"
-        ]
-      }
-    }
-  ]
-}
-```
-
-**Settings**:
-- `editRules` (string[]): Array of edit rules
-
-**Rule format**: `"leftPOS > rightPOS = cost"`
-
-Example:
-- `"名詞,*,*,* > 動詞,*,*,* = 5000"`: Sets cost between any noun and verb to 5000
-- `"助詞,*,*,* > 名詞,*,*,* = 2000"`: Sets cost between any particle and noun to 2000
-- `"BOS > 名詞,*,*,* = 0"`: Sets cost at sentence beginning to noun
-
-### Inhibit Connection Plugin
-
-Inhibits connections between specific POS.
-
-```json
-{
-  "editConnectionCostPlugin": [
-    {
-      "className": "sudachi-ts/plugins/connection/inhibitConnectionPlugin.js",
-      "settings": {
-        "inhibitRules": [
-          "名詞,*,*,* > 記号,*,*,*",
-          "助詞,*,*,* > 助詞,*,*,*"
-        ]
-      }
-    }
-  ]
-}
-```
-
-**Settings**:
-- `inhibitRules` (string[]): Array of inhibition rules
-
-**Rule format**: `"leftPOS > rightPOS"`
-
-When a rule matches, the connection is prevented (cost set to maximum).
-
-### Targeted Connection Cost Plugin
-
-Adjusts a specific connection by resolving the matching entries from the
-loaded lexicon at startup. This is useful when you want to bias one surface
-pair without hardcoding word IDs.
-
-```json
-{
-  "editConnectionCostPlugin": [
-    {
-      "className": "com.worksap.nlp.sudachi.TargetedConnectionCostPlugin",
-      "settings": {
-        "rules": [
-          {
-            "left": {
-              "surface": "いなか",
-              "pos": ["名詞", "普通名詞", "一般", "*", "*", "*"],
-              "reading": "イナカ"
-            },
-            "right": {
-              "surface": "の",
-              "pos": ["助詞", "格助詞", "*", "*", "*", "*"],
-              "reading": "ノ"
-            },
-            "cost": -3000
-          }
-        ]
-      }
-    }
-  ]
-}
-```
-
-**Settings**:
-- `rules` (object[]): Array of connection rules
-- Each rule must provide `left`, `right`, and `cost`
-- Each entry spec must provide `surface`, `pos`, and `reading`
-
-This plugin is resolved dynamically, so the rule keeps working across
-dictionary rebuilds as long as the target entries still exist with the same
-surface, POS, and reading.
-
-### Simple Morpheme Formatter
-
-Formats morpheme output.
-
-```json
-{
-  "morphemeFormatterPlugin": [
-    {
-      "className": "sudachi-ts/plugins/formatter/simpleMorphemeFormatter.js",
-      "settings": {
-        "fields": [
-          "surface",
-          "pos",
-          "reading",
-          "dictionaryForm"
-        ]
-      }
-    }
-  ]
-}
-```
-
-**Settings**:
-- `fields` (string[]): Output fields
-
-**Available fields**:
-- `surface`: Surface form
-- `pos`: Part of speech
-- `reading`: Reading form
-- `dictionaryForm`: Dictionary form
-- `normalizedForm`: Normalized form
-
-## Loading Configuration
-
-### From File
-
-```typescript
-import { loadConfig } from 'sudachi-ts/config/config.js';
-
-// Load default config (sudachi.json)
-const config = await loadConfig();
-
-// Load custom config
-const config = await loadConfig('./custom.json');
-```
-
-### From JSON String
-
-```typescript
-import { Config } from 'sudachi-ts/config/config.js';
-
-const jsonString = JSON.stringify({
-  systemDict: 'system_core.dic',
-  splitMode: 'C'
-});
-
-const config = Config.parse(jsonString);
-```
-
-### Empty Configuration
-
-```typescript
-import { Config } from 'sudachi-ts/config/config.js';
-
-const config = Config.empty();
 ```
 
 ## Path Resolution
 
-Sudachi-TS resolves non-absolute file references in this order:
+Relative paths are tried in this order; the first existing file wins:
 
-1. Relative to the loaded config file directory.
+1. Relative to the directory of the configuration file (when it was loaded
+   from a file).
 2. Relative to the current working directory.
+3. For `characterDefinitionFile` and files named in plugin settings
+   (`charDef`, `unkDef`, `rewriteDef`): the files shipped with the package.
 
-Absolute paths are used as-is.
+Absolute paths are used as they are.
 
-This applies to dictionary paths (`systemDict`, `userDict`) and file-based plugin
-references (for example plugin module paths and built-in plugin file settings such
-as `rewriteDef`, `charDef`, and `unkDef`).
+### Path anchors
 
-### No Anchor
-
-Paths are resolved relative to the current working directory.
+The base directories are set by a `PathAnchor`:
 
 ```typescript
-import { Config, PathAnchor } from 'sudachi-ts/config/config.js';
+import { Config, PathAnchor } from 'sudachi-ts/config';
 
-const config = Config.empty().setAnchor(PathAnchor.none());
+// Relative to a directory, then the working directory
+const anchor = PathAnchor.filesystem('/path/to/dicts').andThen(PathAnchor.filesystem());
+const config = Config.parse(JSON.stringify({ systemDict: 'system.dic' })).setAnchor(anchor);
 ```
 
-### Filesystem Anchor
+- `PathAnchor.filesystem()`: relative to the working directory.
+- `PathAnchor.filesystem(dir)`: relative to `dir`.
+- `PathAnchor.none()`: finds nothing. It is the anchor of `Config.empty()` and
+  `new Config(settings)`, and is dropped from chains. (Before Sudachi 0.8.0
+  and this version, it resolved against the working directory.)
+- `PathAnchor.resources()`: the files shipped with the package.
+- `a.andThen(b)`: try `a`, then `b`.
 
-Paths are resolved relative to a base directory.
+## Config API
 
 ```typescript
-import { Config, PathAnchor } from 'sudachi-ts/config/config.js';
+import { Config, loadConfig } from 'sudachi-ts/config';
 
-const config = Config.empty().setAnchor(
-  PathAnchor.filesystem('/path/to/dictionaries')
-);
+const fromFile = await Config.fromFile('./sudachi.json');
+const fromJson = Config.parse('{"systemDict": "system.dic"}');
+const empty = Config.empty();
+const loaded = await loadConfig(); // ./sudachi.json, or empty if missing
+
+fromFile.getString('systemDict');              // string | null
+fromFile.getStringList('userDict');            // string[]
+fromFile.getBoolean('enableDefaultCompoundParticles', true);
+fromFile.getPlugins('oovProviderPlugin');      // [{ className, settings }] | null
+
+// Values of `fromFile` win over those of `fromJson`
+const merged = fromFile.withFallback(fromJson);
 ```
-
-### Chained Anchors
-
-Multiple anchors can be chained.
-
-```typescript
-import { Config, PathAnchor } from 'sudachi-ts/config/config.js';
-
-const anchor = PathAnchor.filesystem('/path/to/dicts')
-  .andThen(PathAnchor.none());
-
-const config = Config.empty().setAnchor(anchor);
-```
-
-## Accessing Configuration Values
-
-```typescript
-import { Config } from 'sudachi-ts/config/config.js';
-
-const config = await Config.fromFile('./sudachi.json');
-
-// Get string value
-const systemDict = config.getString('systemDict');
-
-// Get integer value
-const timeout = config.getInt('timeout', 5000);
-
-// Get boolean value
-const normalize = config.getBoolean('normalize', true);
-
-// Get string list
-const userDicts = config.getStringList('userDicts');
-
-// Get integer list
-const limits = config.getIntList('limits');
-
-// Get plugin configurations
-const inputTextPlugins = config.getPlugins('inputTextPlugin');
-```
-
-## Configuration Merging
-
-You can merge multiple configurations with fallback values.
-
-```typescript
-import { Config } from 'sudachi-ts/config/config.js';
-
-const baseConfig = Config.parse('{"systemDict": "system.dic"}');
-const userConfig = Config.parse('{"userDicts": ["user.dic"]}');
-
-const merged = userConfig.withFallback(baseConfig);
-```
-
-## Environment Variables
-
-Configuration values can reference environment variables using `${VAR_NAME}` syntax.
-
-```json
-{
-  "systemDict": "${DICT_PATH}/system.dic",
-  "resourcePath": "${RESOURCE_DIR}"
-}
-```
-
-Environment variables are automatically expanded when loading the configuration.
-
-## Example Configurations
-
-### Web Application
-
-```json
-{
-  "systemDict": "/resources/dictionaries/system_core.dic",
-  "characterDefinitionFile": "/resources/char.def",
-  "inputTextPlugin": [
-    {
-      "className": "sudachi-ts/plugins/inputText/defaultInputTextPlugin.js",
-      "settings": {
-        "normalize": true
-      }
-    }
-  ],
-  "pathRewritePlugin": [
-    {
-      "className": "sudachi-ts/plugins/pathRewrite/joinNumericPlugin.js",
-      "settings": {
-        "minLength": 1
-      }
-    }
-  ]
-}
-```
-
-### Server-Side Application
-
-```json
-{
-  "systemDict": "/var/lib/sudachi/system_core.dic",
-  "userDicts": [
-    "/etc/sudachi/user.dic",
-    "/etc/sudachi/custom.dic"
-  ],
-  "characterDefinitionFile": "/etc/sudachi/char.def",
-  "splitMode": "C",
-  "inputTextPlugin": [
-    {
-      "className": "sudachi-ts/plugins/inputText/defaultInputTextPlugin.js",
-      "settings": {
-        "normalize": true
-      }
-    }
-  ],
-  "oovProviderPlugin": [
-    {
-      "className": "sudachi-ts/plugins/oov/meCabOovProviderPlugin.js",
-      "settings": {
-        "oovPOS": "名詞,未知語,一般,*"
-      }
-    }
-  ],
-  "pathRewritePlugin": [
-    {
-      "className": "sudachi-ts/plugins/pathRewrite/joinNumericPlugin.js",
-      "settings": {}
-    },
-    {
-      "className": "sudachi-ts/plugins/pathRewrite/joinKatakanaOovPlugin.js",
-      "settings": {
-        "minLength": 2
-      }
-    }
-  ]
-}
-```
-
-### Development Environment
-
-```json
-{
-  "systemDict": "./dictionaries/system_core.dic",
-  "userDicts": [
-    "./test/user_test.dic"
-  ],
-  "characterDefinitionFile": "./resources/char.def",
-  "inputTextPlugin": [
-    {
-      "className": "sudachi-ts/plugins/inputText/defaultInputTextPlugin.js",
-      "settings": {
-        "normalize": true
-      }
-    }
-  ],
-  "editConnectionCostPlugin": [
-    {
-      "className": "sudachi-ts/plugins/connection/editConnectionCostPlugin.js",
-      "settings": {
-        "editRules": []
-      }
-    }
-  ]
-}
-```
-
-### Minimal Configuration
-
-```json
-{
-  "systemDict": "system_core.dic"
-}
-```
-
-## Configuration Validation
-
-Sudachi-TS performs basic validation on configuration:
-
-- `systemDict` must be a valid file path
-- `splitMode` must be one of: "A", "B", "C"
-- Plugin classes must exist and implement correct interfaces
-- Plugin settings must match expected types
-
-Invalid configurations will throw errors during loading.
-
-## Debugging Configuration
-
-### Enable Logging
-
-```typescript
-import { Config } from 'sudachi-ts/config/config.js';
-
-const config = await Config.fromFile('./sudachi.json');
-
-// Log configuration values
-console.log('System dict:', config.getString('systemDict'));
-console.log('User dicts:', config.getStringList('userDicts'));
-console.log('Plugins:', config.getPlugins('inputTextPlugin'));
-```
-
-### Test Configuration
-
-```typescript
-import { Dictionary } from 'sudachi-ts/core/dictionary.js';
-
-try {
-  const dict = await Dictionary.fromConfig(config);
-  console.log('Dictionary loaded successfully');
-} catch (error) {
-  console.error('Configuration error:', error);
-}
-```
-
-## Best Practices
-
-1. **Use absolute paths** when possible to avoid ambiguity
-2. **Document custom settings** in comments or separate documentation
-3. **Version control configuration** files for reproducibility
-4. **Use environment variables** for paths that vary between environments
-5. **Test configuration** in development before production use
-6. **Keep configuration simple** - only include what you need
-7. **Validate paths** before loading to provide better error messages
-8. **Use fallback configurations** for robust default behavior
 
 ## Troubleshooting
 
-### Dictionary Not Found
+**`Failed to load system dictionary: ...`**: the `systemDict` path does not
+exist. Check it against the [path resolution](#path-resolution) order.
 
-```
-Error: Cannot find dictionary: system_core.dic
-```
+**`user dictionary ... is not compatible with the system dictionary`**: the
+user dictionary was built against a different system dictionary, or uses the
+other format (V0/V1). Rebuild it against the system dictionary you load.
 
-**Solution**: Check that the path is correct and use `PathAnchor` to set the base directory.
+**`sub-object for oovProviderPlugin didn't have class key`**: a plugin entry is
+missing `class`. Note that `className` is not accepted.
 
-```typescript
-import { PathAnchor } from 'sudachi-ts/config/pathAnchor.js';
+**`Failed to load plugin ...`**: the class is not a built-in plugin name and
+the module could not be imported. Check the path or package name.
 
-const config = Config.empty().setAnchor(
-  PathAnchor.filesystem('/path/to/dicts')
-);
-```
-
-### Plugin Not Loading
-
-```
-Error: Cannot load plugin: ./myPlugin.js
-```
-
-**Solution**: Verify the plugin file path and that the plugin exports the correct class.
-
-```typescript
-// myPlugin.ts
-export class MyPlugin implements InputTextPlugin {
-  // ...
-}
-```
-
-### Invalid Configuration
-
-```
-Error: Invalid split mode: "D"
-```
-
-**Solution**: Ensure configuration values match expected types and ranges.
-
-### Permission Errors
-
-```
-Error: Permission denied: /var/lib/sudachi/system.dic
-```
-
-**Solution**: Check file permissions and that the application has read access to dictionary files.
+**`POS ... was not present in dictionary and OOV Plugin is forbidden to add new POS tags`**:
+an OOV plugin uses a POS that the system dictionary does not have. Use a POS
+from the dictionary, or set `"userPOS": "allow"`.
 
 ## Related Documentation
 
-- [API Reference](./API.md) - Configuration API details
-- [Plugin Development Guide](./PLUGINS.md) - Plugin configuration
-- [README](./README.md) - Getting started guide
+- [API Reference](./API.md)
+- [Plugin Development Guide](./PLUGINS.md)
+- [README](./README.md)

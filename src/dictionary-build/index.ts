@@ -2,6 +2,7 @@ export { ConnectionMatrix } from './connectionMatrix.js';
 export { CsvLexicon, WordEntry } from './csvLexicon.js';
 export { CSVParser } from './csvParser.js';
 export { DicBuffer } from './dicBuffer.js';
+export type { DictionaryFormat, SystemBuilderOptions } from './dicBuilder.js';
 export {
 	BuildStats,
 	DicBuilderBase,

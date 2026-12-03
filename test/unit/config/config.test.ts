@@ -1,8 +1,8 @@
-import { describe, expect, test } from 'vitest';
 import { mkdtemp, rm, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { describe, expect, test } from 'vitest';
 import { Config, loadConfig } from '../../../src/config/config.js';
 import { PathAnchor } from '../../../src/config/pathAnchor.js';
 
@@ -133,7 +133,13 @@ describe('Config', () => {
 
 describe('loadConfig', () => {
 	test('should load from file path', async () => {
-		const configPath = join(__dirname, '..', '..', 'fixtures', 'test-config.json');
+		const configPath = join(
+			__dirname,
+			'..',
+			'..',
+			'fixtures',
+			'test-config.json',
+		);
 		const config = await loadConfig(configPath);
 		expect(config.getString('testKey')).toBe('testValue');
 	});

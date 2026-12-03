@@ -2,8 +2,8 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
 import { Config } from '../../src/config/config.js';
-import { DictionaryFactory } from '../../src/dictionary/dictionaryFactory.js';
 import { SplitMode } from '../../src/core/tokenizer.js';
+import { DictionaryFactory } from '../../src/dictionary/dictionaryFactory.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -49,10 +49,12 @@ describe('TargetedConnectionCostPlugin', () => {
 		);
 
 		const tokenizer = dictionary.create();
-		const surfaces = [...tokenizer.tokenize(
-			SplitMode.C,
-			'むかしは、いなかの家に住んでいました。',
-		)].map((m) => m.surface());
+		const surfaces = [
+			...tokenizer.tokenize(
+				SplitMode.C,
+				'むかしは、いなかの家に住んでいました。',
+			),
+		].map((m) => m.surface());
 
 		expect(surfaces).toEqual([
 			'むかし',

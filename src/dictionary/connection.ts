@@ -24,6 +24,15 @@ export class Connection {
 		return this.matrix[index]!;
 	}
 
+	/**
+	 * The raw matrix: the cost of `(left, right)` is at
+	 * `right * getLeftSize() + left`. For hot loops that compute many costs
+	 * with the same right id.
+	 */
+	getMatrix(): Int16Array {
+		return this.matrix;
+	}
+
 	getLeftSize(): number {
 		return this.leftSize;
 	}

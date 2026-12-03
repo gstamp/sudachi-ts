@@ -1,6 +1,7 @@
-import { CategoryType as CategoryTypeEnum } from '../dictionary/categoryType.js';
+import { DoubleArrayLexicon } from '../dictionary/doubleArrayLexicon.js';
 import type { Grammar } from '../dictionary/grammar.js';
 import type { Lexicon } from '../dictionary/lexicon.js';
+import { LexiconSet } from '../dictionary/lexiconSet.js';
 import type { InputTextPlugin } from '../plugins/inputText/base.js';
 import type { OovProviderPlugin } from '../plugins/oov/base.js';
 import type { PathRewritePlugin } from '../plugins/pathRewrite/base.js';
@@ -13,7 +14,10 @@ import { LatticeImpl, type LatticeNodeImpl } from './lattice.js';
 import { dumpLattice } from './latticeDump.js';
 import type { Morpheme } from './morpheme.js';
 import type { MorphemeList } from './morphemeList.js';
-import { MorphemeList as MorphemeListImpl } from './morphemeList.js';
+import {
+	MorphemeList as MorphemeListImpl,
+	type NodeSplitter,
+} from './morphemeList.js';
 import { hasNonBreakWord } from './nonBreakWord.js';
 import { SentenceSplittingLazyAnalysis } from './sentenceSplittingLazyAnalysis.js';
 import type { Tokenizer } from './tokenizer.js';
@@ -79,6 +83,8 @@ export class JapaneseTokenizer implements Tokenizer {
 				mode,
 				this.allowEmptyMorpheme,
 				this.grammar,
+				this.nodeSplitter,
+				this.lexicon,
 			);
 		}
 		const input = this.buildInputText(inputText);
@@ -250,23 +256,16 @@ export class JapaneseTokenizer implements Tokenizer {
 
 		this.lattice.clear();
 
-		if (mode !== SplitMode.C) {
-			const newPath = this.splitPath(path, mode);
-			return new MorphemeListImpl(
-				input,
-				newPath,
-				mode,
-				this.allowEmptyMorpheme,
-				this.grammar,
-			);
-		}
-
+		// Mode C uses C unit splits, which only V1 dictionaries can contain.
+		const newPath = this.splitPath(path, mode);
 		return new MorphemeListImpl(
 			input,
-			path,
+			newPath,
 			mode,
 			this.allowEmptyMorpheme,
 			this.grammar,
+			this.nodeSplitter,
+			this.lexicon,
 		);
 	}
 
@@ -369,54 +368,51 @@ export class JapaneseTokenizer implements Tokenizer {
 	private buildLattice(input: InputText): void {
 		const bytes = input.getByteText();
 		this.lattice.resize(bytes.length);
+		// Nodes starting at the current position, from the dictionary and from
+		// OOV plugins that already ran. Plugins append the nodes they create.
+		const crrNodes: LatticeNodeImpl[] = [];
 
 		for (let byteBoundary = 0; byteBoundary < bytes.length; byteBoundary++) {
 			if (!input.canBow(byteBoundary) || !this.hasPreviousNode(byteBoundary)) {
 				continue;
 			}
 
+			crrNodes.length = 0;
 			let wordMask = 0;
-			for (const [wordId, length] of this.lexicon.lookup(bytes, byteBoundary)) {
+			const found = this.lookup(bytes, byteBoundary);
+			for (let i = 0; i < found; i++) {
+				const length = this.lookupLengths[i]!;
 				const end = byteBoundary + length;
 				if (end < bytes.length && !input.canBow(end)) {
 					continue;
 				}
 
-				const node = this.createNode(wordId);
+				const node = this.createNode(this.lookupWordIds[i]!);
 				this.lattice.insert(byteBoundary, end, node);
+				crrNodes.push(node as LatticeNodeImpl);
 				wordMask = addNth(wordMask, length);
 			}
 
-			if (
-				!input.getCharCategoryTypes(byteBoundary).has(CategoryTypeEnum.NOOOVBOW)
-			) {
+			if (input.canOovBow(byteBoundary)) {
 				for (const plugin of this.oovProviderPlugins) {
-					const nodeList: LatticeNodeImpl[] = [];
 					wordMask = this.provideOovs(
 						plugin,
 						input,
-						nodeList,
 						byteBoundary,
 						wordMask,
+						crrNodes,
 					);
-					for (const node of nodeList) {
-						this.lattice.insert(node.getBegin(), node.getEnd(), node);
-					}
 				}
 			}
 
 			if (wordMask === 0 && this.defaultOovProvider) {
-				const nodeList: LatticeNodeImpl[] = [];
 				wordMask = this.provideOovs(
 					this.defaultOovProvider,
 					input,
-					nodeList,
 					byteBoundary,
 					wordMask,
+					crrNodes,
 				);
-				for (const node of nodeList) {
-					this.lattice.insert(node.getBegin(), node.getEnd(), node);
-				}
 			}
 
 			if (wordMask === 0) {
@@ -448,37 +444,73 @@ export class JapaneseTokenizer implements Tokenizer {
 		});
 	}
 
+	/** Results of {@link JapaneseTokenizer.lookup}, reused between calls. */
+	private readonly lookupWordIds: number[] = [];
+	private readonly lookupLengths: number[] = [];
+
+	/**
+	 * Look up the dictionary entries starting at `offset` into
+	 * `lookupWordIds` / `lookupLengths` and return how many there are.
+	 */
+	private lookup(bytes: Uint8Array, offset: number): number {
+		const ids = this.lookupWordIds;
+		const lengths = this.lookupLengths;
+		const lexicon = this.lexicon;
+		if (lexicon instanceof LexiconSet) {
+			const count = lexicon.lookupInto(bytes, offset, ids, lengths);
+			if (count >= 0) {
+				return count;
+			}
+		} else if (lexicon instanceof DoubleArrayLexicon) {
+			return lexicon.lookupInto(bytes, offset, ids, lengths, 0);
+		}
+		let count = 0;
+		for (const [wordId, length] of lexicon.lookup(bytes, offset)) {
+			ids[count] = wordId;
+			lengths[count] = length;
+			count++;
+		}
+		return count;
+	}
+
 	private hasPreviousNode(index: number): boolean {
 		return (this.lattice as LatticeImpl).hasPreviousNode(index);
 	}
 
+	/**
+	 * Creates OOV nodes at `boundary` with `plugin`, inserts them into the
+	 * lattice and appends them to `crrNodes`.
+	 *
+	 * @param crrNodes nodes already provided at `boundary` by the dictionary or
+	 *   other plugins
+	 * @param wordMask word mask of `crrNodes`
+	 * @returns the word mask including the new nodes
+	 */
 	private provideOovs(
 		plugin: OovProviderPlugin,
 		input: InputText,
-		unkNodes: LatticeNodeImpl[],
 		boundary: number,
 		wordMask: number,
+		crrNodes: LatticeNodeImpl[],
 	): number {
-		const initialSize = unkNodes.length;
-		const created = plugin.getOOV(input, boundary, wordMask, unkNodes);
-		if (created === 0) {
-			return wordMask;
-		}
+		const initialSize = crrNodes.length;
+		const created = plugin.getOOV(input, boundary, wordMask, crrNodes);
 		for (let i = initialSize; i < initialSize + created; ++i) {
-			const node = unkNodes[i]!;
+			const node = crrNodes[i]!;
+			this.lattice.insert(node.getBegin(), node.getEnd(), node);
 			wordMask = addNth(wordMask, node.getEnd() - node.getBegin());
 		}
 		return wordMask;
 	}
 
 	private createNode(wordId: number): LatticeNode {
-		const node = this.lattice.createNode();
+		const node = this.lattice.createNode() as LatticeNodeImpl;
 		const dictId = wordId >>> 28;
 		const realWordId = wordId & 0x0fffffff;
 
 		node.setWordId(realWordId);
 		node.setDictionaryId(dictId);
-		node.setWordInfo(this.lexicon.getWordInfo(wordId));
+		node.setWordInfoSource(this.lexicon, wordId);
 		node.setParameter(
 			this.lexicon.getLeftId(wordId),
 			this.lexicon.getRightId(wordId),
@@ -486,6 +518,9 @@ export class JapaneseTokenizer implements Tokenizer {
 		);
 		return node;
 	}
+
+	private readonly nodeSplitter: NodeSplitter = (node, mode, out) =>
+		this.appendSplits(node, mode, out);
 
 	private splitPath(path: LatticeNode[], mode: SplitMode): LatticeNode[] {
 		const newPath: LatticeNode[] = [];
@@ -506,7 +541,7 @@ export class JapaneseTokenizer implements Tokenizer {
 				? info.getAunitSplit()
 				: mode === SplitMode.B
 					? info.getBunitSplit()
-					: [];
+					: info.getCunitSplit();
 
 		if (split.length <= 1) {
 			list.push(node);

@@ -3,7 +3,7 @@ import type { LatticeNodeImpl } from '../../core/lattice.js';
 import type { Grammar } from '../../dictionary/grammar.js';
 import { POS } from '../../dictionary/pos.js';
 import { WordInfo } from '../../dictionary/wordInfo.js';
-import { hasNth } from '../../utils/wordMask.js';
+import { hasNth, MAX_LENGTH } from '../../utils/wordMask.js';
 import { OovProviderPlugin } from './base.js';
 
 export class RegexOovProviderPlugin extends OovProviderPlugin {
@@ -96,7 +96,7 @@ export class RegexOovProviderPlugin extends OovProviderPlugin {
 		);
 
 		if (hasNth(otherWords, oovLength)) {
-			if (oovLength > 63) {
+			if (oovLength > MAX_LENGTH) {
 				const byteEnd = offset + oovLength;
 				for (const node of result) {
 					if (node.end === byteEnd) {
@@ -116,7 +116,7 @@ export class RegexOovProviderPlugin extends OovProviderPlugin {
 			this.posId,
 			matchedText,
 			matchedText,
-			'',
+			matchedText,
 		);
 		node.setWordInfo(info);
 		result.push(node);

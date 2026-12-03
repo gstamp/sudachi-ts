@@ -1,7 +1,9 @@
 import { describe, expect, test } from 'vitest';
 import {
+	ALL_CATEGORY_TYPES,
 	CategoryType,
 	getCategoryTypeById,
+	parseCategoryType,
 } from '../../../src/dictionary/categoryType.js';
 
 describe('CategoryType', () => {
@@ -29,8 +31,10 @@ describe('CategoryType', () => {
 		expect(CategoryType.USER4).toBe(1 << 14);
 	});
 
-	test('should have NOOOVBOW category', () => {
-		expect(CategoryType.NOOOVBOW).toBe(1 << 15);
+	test('should have NOOOVBOW and NOOOVEOW categories', () => {
+		expect(CategoryType.NOOOVBOW).toBe(1 << 30);
+		expect(CategoryType.NOOOVEOW).toBe(1 << 31);
+		expect(getCategoryTypeById(1 << 31)).toBe(CategoryType.NOOOVEOW);
 	});
 
 	test('should get category type by valid ID', () => {
@@ -66,7 +70,22 @@ describe('CategoryType', () => {
 		expect(combined).toBe(20);
 	});
 
-	test('should check for NOOOVBOW', () => {
-		expect(CategoryType.NOOOVBOW).toBe(32768);
+	test('ALL contains every category except NOOOVBOW/NOOOVEOW', () => {
+		expect(ALL_CATEGORY_TYPES.size).toBe(15);
+		expect(ALL_CATEGORY_TYPES.has(CategoryType.DEFAULT)).toBe(true);
+		expect(ALL_CATEGORY_TYPES.has(CategoryType.USER4)).toBe(true);
+		expect(ALL_CATEGORY_TYPES.has(CategoryType.NOOOVBOW)).toBe(false);
+		expect(ALL_CATEGORY_TYPES.has(CategoryType.NOOOVEOW)).toBe(false);
+	});
+
+	test('parseCategoryType', () => {
+		expect(parseCategoryType('ALL')).toBe(ALL_CATEGORY_TYPES);
+		expect([...parseCategoryType('KANJI')!]).toEqual([CategoryType.KANJI]);
+		expect([...parseCategoryType('NOOOVEOW')!]).toEqual([
+			CategoryType.NOOOVEOW,
+		]);
+		expect(parseCategoryType('all')).toBeNull();
+		expect(parseCategoryType('BOGUS')).toBeNull();
+		expect(parseCategoryType('toString')).toBeNull();
 	});
 });

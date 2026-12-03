@@ -30,11 +30,13 @@ export class Settings {
 		if (typeof basePathOrAnchor === 'string') {
 			return new Settings(
 				data,
-				PathAnchor.filesystem(basePathOrAnchor).andThen(PathAnchor.none()),
+				PathAnchor.filesystem(basePathOrAnchor).andThen(
+					PathAnchor.filesystem(),
+				),
 			);
 		}
 
-		return new Settings(data, basePathOrAnchor ?? PathAnchor.none());
+		return new Settings(data, basePathOrAnchor ?? PathAnchor.filesystem());
 	}
 
 	getAnchor(): PathAnchor {

@@ -1,14 +1,24 @@
 import { readFile } from 'node:fs/promises';
 import { Config, loadConfig } from '../config/config.js';
 import { DEFAULT_CONFIG_JSON } from '../config/defaultConfig.js';
+import { PathAnchor } from '../config/pathAnchor.js';
 import { Dictionary } from '../core/dictionary.js';
+import { JapaneseTokenizer } from '../core/japaneseTokenizer.js';
 import { PluginLoader } from '../plugins/loader.js';
 import type { OovProviderPlugin } from '../plugins/oov/base.js';
 import { BinaryDictionary } from './binaryDictionary.js';
+import { CharacterCategory } from './characterCategory.js';
 import { loadDefaultCompoundLexicon } from './defaultCompoundLexicon.js';
+import type { DoubleArrayLexicon } from './doubleArrayLexicon.js';
 import type { Lexicon } from './lexicon.js';
 import { LexiconSet } from './lexiconSet.js';
 
+/**
+ * Loads a {@link Dictionary} from a configuration.
+ *
+ * @deprecated use `Dictionary.load(config)` instead. As in Java Sudachi, this
+ * class will be removed in a future version.
+ */
 export class DictionaryFactory {
 	async create(
 		configPath?: string,
@@ -30,17 +40,58 @@ export class DictionaryFactory {
 		}
 
 		const systemDict = new BinaryDictionary(systemBuffer);
+		if (!systemDict.getDictionaryHeader().isSystemDictionary()) {
+			throw new Error(`invalid system dictionary: ${systemDictPath}`);
+		}
+
+		// Files named in the configuration besides dictionaries (char.def and
+		// plugin files) are looked up relative to the configuration first, then
+		// among the files of this package.
+		const resourceAnchor = anchor.andThen(PathAnchor.resources());
 
 		const grammar = systemDict.getGrammar();
+		grammar.setCharacterCategory(
+			await loadCharacterCategory(
+				resourceAnchor,
+				config.getString('characterDefinitionFile') || 'char.def',
+			),
+		);
 		let lexicon: Lexicon = systemDict.getLexicon();
 		let lexiconSet: LexiconSet | null = null;
 		const ensureLexiconSet = (): LexiconSet => {
 			if (!lexiconSet) {
-				lexiconSet = new LexiconSet(lexicon);
+				lexiconSet = new LexiconSet(
+					lexicon,
+					grammar.getSystemPartOfSpeechSize(),
+				);
 				lexicon = lexiconSet;
 			}
 			return lexiconSet;
 		};
+		const addUserDictionary = (
+			userDict: BinaryDictionary,
+			name: string,
+		): void => {
+			if (!userDict.getDictionaryHeader().isUserDictionary()) {
+				throw new Error(`invalid user dictionary: ${name}`);
+			}
+			if (!userDict.isCompatibleWith(systemDict)) {
+				throw new Error(
+					`user dictionary ${name} is not compatible with the system dictionary; rebuild it against ${systemDictPath}`,
+				);
+			}
+			const set = ensureLexiconSet();
+			if (set.isFull()) {
+				throw new Error('too many dictionaries');
+			}
+			const userLexicon = userDict.getLexicon();
+			const posOffset = grammar.getPartOfSpeechSize();
+			set.add(userLexicon, posOffset);
+			grammar.addPosList(userDict.getGrammar());
+			userLexicons.push({ lexicon: userLexicon, posOffset });
+		};
+		const userLexicons: { lexicon: DoubleArrayLexicon; posOffset: number }[] =
+			[];
 
 		const enableDefaultCompoundParticles = config.getBoolean(
 			'enableDefaultCompoundParticles',
@@ -49,7 +100,7 @@ export class DictionaryFactory {
 		if (enableDefaultCompoundParticles) {
 			const defaultCompoundLexicon =
 				await loadDefaultCompoundLexicon(systemDict);
-			ensureLexiconSet().add(defaultCompoundLexicon.getLexicon());
+			addUserDictionary(defaultCompoundLexicon, 'defaultCompoundParticles');
 		}
 
 		const userDictPaths = config.getStringList('userDict');
@@ -58,14 +109,16 @@ export class DictionaryFactory {
 				const userPath = await anchor.resolve(path);
 				const userBuffer = await readFile(userPath);
 				const userDict = new BinaryDictionary(userBuffer);
-				ensureLexiconSet().add(userDict.getLexicon());
+				addUserDictionary(userDict, userPath);
 			}
 		}
 
 		const loader = new PluginLoader(anchor);
-		const defaultConfig = Config.parse(DEFAULT_CONFIG_JSON).setAnchor(anchor);
+		const pluginConfig = config.anchoredWith(PathAnchor.resources());
+		const defaultConfig =
+			Config.parse(DEFAULT_CONFIG_JSON).setAnchor(resourceAnchor);
 
-		let editConnectionPluginConfs = config.getPlugins(
+		let editConnectionPluginConfs = pluginConfig.getPlugins(
 			'editConnectionCostPlugin',
 		);
 		if (!editConnectionPluginConfs || editConnectionPluginConfs.length === 0) {
@@ -83,7 +136,7 @@ export class DictionaryFactory {
 			}
 		}
 
-		let inputTextPluginConfs = config.getPlugins('inputTextPlugin');
+		let inputTextPluginConfs = pluginConfig.getPlugins('inputTextPlugin');
 		if (!inputTextPluginConfs || inputTextPluginConfs.length === 0) {
 			inputTextPluginConfs = defaultConfig.getPlugins('inputTextPlugin');
 		}
@@ -91,7 +144,7 @@ export class DictionaryFactory {
 			await loader.loadInputTextPlugins(inputTextPluginConfs || [], grammar)
 		).map((p) => p.plugin);
 
-		let oovProviderPluginConfs = config.getPlugins('oovProviderPlugin');
+		let oovProviderPluginConfs = pluginConfig.getPlugins('oovProviderPlugin');
 		if (!oovProviderPluginConfs || oovProviderPluginConfs.length === 0) {
 			oovProviderPluginConfs = defaultConfig.getPlugins('oovProviderPlugin');
 		}
@@ -120,13 +173,34 @@ export class DictionaryFactory {
 			}
 		}
 
-		let pathRewritePluginConfs = config.getPlugins('pathRewritePlugin');
+		let pathRewritePluginConfs = pluginConfig.getPlugins('pathRewritePlugin');
 		if (!pathRewritePluginConfs || pathRewritePluginConfs.length === 0) {
 			pathRewritePluginConfs = defaultConfig.getPlugins('pathRewritePlugin');
 		}
 		const pathRewritePlugins = (
 			await loader.loadPathRewritePlugins(pathRewritePluginConfs || [], grammar)
 		).map((p) => p.plugin);
+
+		// Costs of user entries marked for runtime calculation are computed by
+		// tokenizing their headwords with the dictionaries loaded before them,
+		// as Sudachi does.
+		for (let i = 0; i < userLexicons.length; i++) {
+			const prefix = new LexiconSet(
+				systemDict.getLexicon(),
+				grammar.getSystemPartOfSpeechSize(),
+			);
+			for (let j = 0; j < i; j++) {
+				prefix.add(userLexicons[j]!.lexicon, userLexicons[j]!.posOffset);
+			}
+			const costTokenizer = new JapaneseTokenizer(
+				grammar,
+				prefix,
+				inputTextPlugins,
+				oovProviderPlugins,
+				[],
+			);
+			userLexicons[i]!.lexicon.calculateDynamicCosts(costTokenizer);
+		}
 
 		return new Dictionary(
 			grammar,
@@ -136,4 +210,26 @@ export class DictionaryFactory {
 			pathRewritePlugins,
 		);
 	}
+}
+
+/**
+ * Load the character definition (`characterDefinitionFile`, `char.def` by
+ * default) that assigns categories such as NUMERIC or KANJI to characters.
+ */
+async function loadCharacterCategory(
+	anchor: PathAnchor,
+	name: string,
+): Promise<CharacterCategory> {
+	const path = await anchor.resolve(name);
+	let content: string;
+	try {
+		content = await readFile(path, 'utf-8');
+	} catch (e) {
+		throw new Error(
+			`Failed to load character definition: ${path}. Cause: ${e}`,
+		);
+	}
+	const category = new CharacterCategory();
+	category.readCharacterDefinition(content);
+	return category;
 }

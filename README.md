@@ -38,15 +38,16 @@ yarn add sudachi-ts
 
 ```typescript
 import { Dictionary, SplitMode } from 'sudachi-ts';
-import { BinaryDictionary } from 'sudachi-ts/dictionary/binaryDictionary.js';
+import { Config } from 'sudachi-ts/config';
 
-// Load dictionary
-const dict = await BinaryDictionary.loadSystem('./path/to/system.dic');
+// Load the system dictionary. Plugins use the built-in defaults.
+const config = Config.parse(JSON.stringify({ systemDict: './system.dic' }));
+const dictionary = await Dictionary.load(config);
 
 // Create tokenizer
-const tokenizer = dict.create();
+const tokenizer = dictionary.tokenizer();
 
-// Tokenize text
+// Tokenize text (mode C by default)
 const result = tokenizer.tokenize('東京都に行きました。');
 
 // Access morphemes
@@ -58,13 +59,13 @@ for (const morpheme of result) {
 }
 
 // Use different split modes
-const modeAResult = tokenizer.tokenize(SplitMode.A, '京都に行きました');
-const modeBResult = tokenizer.tokenize(SplitMode.B, '京都に行きました');
-const modeCResult = tokenizer.tokenize(SplitMode.C, '京都に行きました');
-
-// Clean up
-await dict.close();
+const modeAResult = tokenizer.tokenize(SplitMode.A, '東京都に行きました'); // 東京|都|に|行き|まし|た
+const modeCResult = tokenizer.tokenize(SplitMode.C, '東京都に行きました'); // 東京都|に|行き|まし|た
 ```
+
+To load a configuration file instead, pass its path:
+`Dictionary.load('./sudachi.json')`. (`DictionaryFactory` still works but is
+deprecated, as in Java Sudachi.)
 
 ## Dictionary Files
 
@@ -77,6 +78,28 @@ Example dictionary paths:
 - `system_core.dic` - Core system dictionary
 - `system_full.dic` - Full system dictionary
 - `user.dic` - User dictionary (optional)
+
+### Dictionary formats
+
+Sudachi-TS reads both binary dictionary formats and detects the format
+automatically:
+
+| Format | Produced by | SudachiDict releases |
+| --- | --- | --- |
+| **V1** | Sudachi 0.8.2+ (Java), sudachi.rs 0.7+ | 20260723.1 and later ([downloads](http://sudachi.s3-website-ap-northeast-1.amazonaws.com/sudachidict/)) |
+| **V0** (legacy) | Sudachi 0.7.x and earlier | up to 20250825 |
+
+V1 dictionaries add C-unit splits, per-word user data, references between
+entries by word id, entries whose cost is computed at load time, and
+signature checks between system and user dictionaries:
+
+- A V1 user dictionary records the signature of the system dictionary it was
+  built against, and it can only be loaded with that system dictionary.
+- A system and user dictionary must use the same format. Rebuild the user
+  dictionary when you switch the system dictionary between V0 and V1.
+
+`DictionaryHeader.getFormatVersion()` and `BinaryDictionary.getFormatVersion()`
+return `0` or `1`.
 
 ## Split Modes
 
@@ -99,11 +122,10 @@ Mode C: 京都|に行きました
 Load configuration from a JSON file:
 
 ```typescript
-import { loadConfig } from 'sudachi-ts/config/config.js';
-import { Dictionary } from 'sudachi-ts/core/dictionary.js';
+import { Dictionary } from 'sudachi-ts';
 
-const config = await loadConfig('./sudachi.json');
-const dict = Dictionary.create();
+const dictionary = await Dictionary.load('./sudachi.json');
+const tokenizer = dictionary.tokenizer();
 ```
 
 Example `sudachi.json`:
@@ -111,22 +133,26 @@ Example `sudachi.json`:
 ```json
 {
   "systemDict": "system_core.dic",
-  "userDicts": ["user.dic"],
-  "characterDefinitionFile": "char.def",
-  "plugins": [
+  "userDict": ["user.dic"],
+  "oovProviderPlugin": [
     {
-      "className": "sudachi-ts/plugins/inputText/defaultInputTextPlugin.js",
-      "settings": {
-        "normalize": true
-      }
+      "class": "com.worksap.nlp.sudachi.MeCabOovProviderPlugin",
+      "charDef": "char.def",
+      "unkDef": "unk.def"
     }
   ]
 }
 ```
 
+Plugin lists (`inputTextPlugin`, `oovProviderPlugin`, `pathRewritePlugin`,
+`editConnectionCostPlugin`) hold objects with a `class` key and the plugin's
+settings beside it. A list you leave out uses the built-in default plugins.
+
 For non-absolute file references in config (dictionary files, plugin module paths,
 and built-in plugin file settings), Sudachi-TS tries paths relative to the config
-file first, then relative to the current working directory.
+file first, then relative to the current working directory. Files named in plugin
+settings, such as `char.def` and `unk.def`, finally fall back to the copies
+shipped with the package.
 
 By default, Sudachi-TS enables a built-in compound-particle lexicon
 (`"enableDefaultCompoundParticles": true`) so forms such as `かも`, `のか`,
@@ -161,28 +187,60 @@ console.log(morpheme.readingForm()); // Reading form
 // Part of speech
 console.log(morpheme.partOfSpeech()); // e.g., ["名詞", "固有名詞", "地名", "一般"]
 
+// The referenced dictionary entries, e.g. the reading of the lemma
+console.log(morpheme.dictionaryFormMorpheme().readingForm()); // 行っ -> イク
+console.log(morpheme.normalizedFormMorpheme().partOfSpeech());
+
 // Word ID and dictionary
-console.log(morpheme.wordId());
-console.log(morpheme.dictionaryId());
+console.log(morpheme.getWordId());
+console.log(morpheme.getDictionaryId());
 
 // Morpheme bounds
 console.log(morpheme.begin());
 console.log(morpheme.end());
-console.log(morpheme.length());
 
 // Check morpheme properties
-console.log(morpheme.isOov()); // True if out-of-vocabulary
+console.log(morpheme.isOOV()); // True if out-of-vocabulary
 ```
 
 ## Public Dictionary Access
 
-`DictionaryFactory` returns a public `Dictionary` that now exposes stable
-dictionary metadata APIs without requiring internal imports.
+`Dictionary` looks up entries without tokenizing, as in Sudachi 0.8:
 
 ```typescript
-import { DictionaryFactory } from 'sudachi-ts';
+import { Dictionary } from 'sudachi-ts';
 
-const dictionary = await new DictionaryFactory().create('./sudachi.json');
+const dictionary = await Dictionary.load('./sudachi.json');
+
+// Entries whose headword matches the text after normalization (ＡＢＣ -> abc)
+for (const m of dictionary.lookup('東京')) {
+  console.log(m.surface(), m.partOfSpeech(), m.readingForm());
+}
+
+// Also entries hidden from lookup (conjugation cost -1); scans all entries
+dictionary.lookupAllEntries('東京');
+
+// Every entry of the system and user dictionaries
+for (const m of dictionary.entries()) {
+  /* ... */
+}
+
+// An OOV morpheme with a POS of the dictionary
+const noun = dictionary
+  .getGrammar()
+  .getPartOfSpeechId(['名詞', '普通名詞', '一般', '*', '*', '*']);
+const oov = dictionary.oovMorpheme(noun, 'ほげ', 'ホゲ');
+
+// The normalization applied before lookup
+dictionary.textNormalizer().normalize('ＡＢＣ'); // "abc"
+```
+
+Morphemes returned by these methods are not part of an analysis: their
+`begin()` is 0 and `end()` is the surface length.
+
+It also exposes the grammar and lexicon:
+
+```typescript
 
 const grammar = dictionary.getGrammar();
 const lexicon = dictionary.getLexicon();
@@ -200,24 +258,29 @@ system and user dictionary entries through the same public API.
 
 ## Splitting Morphemes
 
-Use the split method to change granularity:
+Tokenize once in a coarse mode and re-split the result into finer modes,
+without analysing the text again:
 
 ```typescript
-const result = tokenizer.tokenize(SplitMode.A, '東京都に行きました');
-const morpheme = result[0]; // "東京都"
+const modeC = tokenizer.tokenize(SplitMode.C, '東京都に行きました');
 
-// Split to different modes
-const modeAList = morpheme.split(SplitMode.A);
-const modeBList = morpheme.split(SplitMode.B);
-const modeCList = morpheme.split(SplitMode.C);
+// Split the whole list
+const modeA = modeC.split(SplitMode.A); // 東京|都|に|行き|まし|た
+
+// Split a single morpheme
+const parts = modeC.get(0).split(SplitMode.A); // [東京, 都]
 ```
+
+As in Java Sudachi, splitting only makes morphemes smaller. Splitting a list
+into the mode it was produced with, or a coarser one, returns the list
+unchanged. `MorphemeList.getMode()` returns the mode of a list.
 
 ## Sentence Detection
 
 Process multi-sentence text:
 
 ```typescript
-import { SentenceDetector } from 'sudachi-ts/sentdetect/sentenceDetector.js';
+import { SentenceDetector } from 'sudachi-ts';
 
 const sentences = tokenizer.tokenizeSentences('東京都は日本の首都です。大阪は商業都市です。');
 
@@ -251,7 +314,7 @@ async function* streamSentences(textStream: ReadableStream<string>) {
 Filter morphemes by POS:
 
 ```typescript
-import { Dictionary } from 'sudachi-ts/core/dictionary.js';
+import { Dictionary } from 'sudachi-ts';
 
 const dict = await Dictionary.loadSystem();
 
@@ -277,7 +340,7 @@ const properNounMatcher = dict.posMatcherFromList([
 Create custom plugins to extend functionality:
 
 ```typescript
-import { InputTextPlugin } from 'sudachi-ts/plugins/index.js';
+import { InputTextPlugin } from 'sudachi-ts/plugins';
 
 export class MyCustomPlugin implements InputTextPlugin {
   setSettings(settings: Settings): void {
@@ -294,7 +357,7 @@ export class MyCustomPlugin implements InputTextPlugin {
 Load plugins dynamically:
 
 ```typescript
-import { PluginLoader } from 'sudachi-ts/plugins/loader.js';
+import { PluginLoader } from 'sudachi-ts/plugins';
 
 const loader = new PluginLoader();
 const plugin = await loader.loadInputTextPlugin(
@@ -326,11 +389,72 @@ await builder.lexicon(lexiconCsvContents, 'lexicon.csv');
 const { buffer } = await builder.build();
 ```
 
-CSV format:
+Builders write the **V1** format by default. Pass `format: 'v0'` (or call
+`builder.format('v0')` before adding input) to write a legacy dictionary for
+older Sudachi versions:
+
+```typescript
+const builder = systemBuilder({ format: 'v0' });
+```
+
+Other V1 builder options:
+
+- `builder.posTable(posCsvContents)` loads the `pos.csv` POS table shipped with
+  the SudachiDict sources. POS ids then follow that table, and lexicon rows with
+  unknown POS are rejected.
+- `builder.signature('my-dict-1')` sets the signature. By default it is the
+  creation time plus a hash of the description.
+
+User dictionaries are built against a loaded system dictionary and take their
+format and reference signature from it:
+
+```typescript
+import { userBuilder } from 'sudachi-ts/dictionary-build';
+
+const user = userBuilder(systemDictionary); // a loaded BinaryDictionary
+await user.lexicon(userCsvContents, 'user.csv');
+const { buffer } = await user.build();
+```
+
+CSV format (legacy column layout):
 
 ```
 東京都,4,4,3816,京都,-1,-1,東京都,名詞,固有名詞,地名,一般,*,*,東京都,トウキョウト,東京
 ```
+
+For V1, the CSV may also start with a header row naming its columns (as in the
+SudachiDict V1 sources), and may contain `SplitC`, `UserData`, `PosId` and
+`ReferenceId` columns. Split and reference columns accept line numbers (`U12`
+for a line of the user dictionary), headwords, or full entry keys.
+
+### Command line
+
+```bash
+# V1 system dictionary from the SudachiDict raw sources
+npx sudachi-build-system -o system.dic -m matrix.def -p pos.csv \
+  -d "my dictionary" small_lex.csv
+
+# legacy V0 dictionary
+npx sudachi-build-system --format v0 -o system.dic -m matrix.def small_lex.csv
+
+# show the format, signature and blocks of a dictionary
+npx sudachi-print-header system.dic
+```
+
+## Command Line Tokenizer
+
+```bash
+$ echo 東京都へ行く | npx sudachi --systemDict system.dic --print-reading
+東京都	名詞,固有名詞,地名,一般,*,*	東京都	トウキョウト
+へ	助詞,格助詞,*,*,*,*	へ	ヘ
+行く	動詞,非自立可能,*,*,五段-カ行,終止形-一般	行く	イク
+EOS
+```
+
+By default each line shows the surface, part of speech and normalized form.
+`--print-reading` adds the reading form, and `-a` shows all fields (dictionary
+form, reading, dictionary id, synonym groups and an OOV flag; it takes
+precedence over `--print-reading`). Run `npx sudachi -h` for all options.
 
 ## Debug and Inspection
 

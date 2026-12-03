@@ -17,7 +17,7 @@ There are five main plugin interfaces:
 All plugins extend the base `Plugin` class:
 
 ```typescript
-import { Plugin, Settings } from 'sudachi-ts/plugins/index.js';
+import { Plugin, Settings } from 'sudachi-ts/plugins';
 
 export class MyPlugin extends Plugin {
   override setSettings(settings: Settings): void {
@@ -38,8 +38,8 @@ Input text plugins transform the input before tokenization begins. This is usefu
 ### Example: Normalization Plugin
 
 ```typescript
-import { InputTextPlugin } from 'sudachi-ts/plugins/index.js';
-import type { InputText } from 'sudachi-ts/core/inputText.js';
+import { InputTextPlugin } from 'sudachi-ts/plugins';
+import type { InputText } from 'sudachi-ts';
 
 export class NormalizationPlugin extends Plugin implements InputTextPlugin {
   private normalize: boolean = true;
@@ -86,6 +86,15 @@ OOV (Out-of-Vocabulary) provider plugins handle words that aren't in the diction
 - Providing fallback tokenization
 - Supporting dynamic vocabulary
 
+At each position the tokenizer calls every OOV provider in order. The
+`result` array passed to `provideOOV` already holds the nodes found there by
+the dictionary and by earlier providers; append new nodes to it and return how
+many were added. `otherWords` is the word mask of those nodes (bit `n - 1` set
+for a node of `n` bytes). Providers are not called where an unknown word can't
+start (`InputText.canOovBow()` is false: the character is `NOOOVBOW`, or the
+previous one is `NOOOVEOW`), except for the last provider, which is called
+whenever no node was found.
+
 Sudachi-TS ships with a built-in `CounterAliasOovProviderPlugin` that adds
 same-length counter candidates in numeric contexts before Viterbi selection.
 This is designed for cases such as `1こ`, where the raw dictionary would
@@ -94,10 +103,10 @@ otherwise prefer an unrelated parse over the intended counter.
 ### Example: Simple Single-Character OOV
 
 ```typescript
-import { OovProviderPlugin } from 'sudachi-ts/plugins/index.js';
-import type { InputText } from 'sudachi-ts/core/inputText.js';
-import type { Lattice, LatticeNode } from 'sudachi-ts/core/lattice.js';
-import type { Grammar } from 'sudachi-ts/dictionary/grammar.js';
+import { OovProviderPlugin } from 'sudachi-ts/plugins';
+import type { InputText } from 'sudachi-ts';
+import type { Lattice, LatticeNode } from 'sudachi-ts';
+import type { Grammar } from 'sudachi-ts';
 
 export class SimpleOovPlugin extends Plugin implements OovProviderPlugin {
   private minLength: number = 1;
@@ -243,8 +252,8 @@ Path rewrite plugins modify the segmentation after initial lattice construction.
 ### Example: Join Numeric Plugin
 
 ```typescript
-import { PathRewritePlugin } from 'sudachi-ts/plugins/index.js';
-import type { MorphemeList } from 'sudachi-ts/core/morphemeList.js';
+import { PathRewritePlugin } from 'sudachi-ts/plugins';
+import type { MorphemeList } from 'sudachi-ts';
 
 export class JoinNumericPlugin extends Plugin implements PathRewritePlugin {
   override setSettings(settings: Settings): void {
@@ -386,8 +395,8 @@ Connection cost plugins modify the cost of connecting two morphemes. This is use
 ### Example: Inhibit Certain POS Connections
 
 ```typescript
-import { EditConnectionCostPlugin } from 'sudachi-ts/plugins/index.js';
-import type { Morpheme } from 'sudachi-ts/core/morpheme.js';
+import { EditConnectionCostPlugin } from 'sudachi-ts/plugins';
+import type { Morpheme } from 'sudachi-ts';
 
 export class InhibitConnectionPlugin extends Plugin implements EditConnectionCostPlugin {
   private inhibitions: InhibitionRule[] = [];
@@ -521,8 +530,8 @@ Formatter plugins control how morpheme output is formatted. This is useful for:
 ### Example: Simple Morpheme Formatter
 
 ```typescript
-import { MorphemeFormatterPlugin } from 'sudachi-ts/plugins/index.js';
-import type { Morpheme } from 'sudachi-ts/core/morpheme.js';
+import { MorphemeFormatterPlugin } from 'sudachi-ts/plugins';
+import type { Morpheme } from 'sudachi-ts';
 
 export class SimpleMorphemeFormatter extends Plugin implements MorphemeFormatterPlugin {
   private fields: string[] = ['surface', 'pos'];
@@ -569,8 +578,8 @@ export class SimpleMorphemeFormatter extends Plugin implements MorphemeFormatter
 Load plugins dynamically at runtime:
 
 ```typescript
-import { PluginLoader } from 'sudachi-ts/plugins/loader.js';
-import { Settings } from 'sudachi-ts/config/settings.js';
+import { PluginLoader } from 'sudachi-ts/plugins';
+import { Settings } from 'sudachi-ts/config';
 
 const loader = new PluginLoader();
 

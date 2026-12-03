@@ -129,18 +129,12 @@ describeIfSystemDic('Morpheme.surface() returns original input text', () => {
 	test('full-width alphanumerics keep their original surface', () => {
 		const text = 'ＡＢＣ１２３';
 		const morphemes = [...tokenizer.tokenize(SplitMode.C, text)];
+		// JoinNumericPlugin joins the digits, as in Java Sudachi
 		expect(spans(morphemes)).toEqual([
 			{ surface: 'ＡＢＣ', begin: 0, end: 3 },
-			{ surface: '１', begin: 3, end: 4 },
-			{ surface: '２', begin: 4, end: 5 },
-			{ surface: '３', begin: 5, end: 6 },
+			{ surface: '１２３', begin: 3, end: 6 },
 		]);
-		expect(morphemes.map((m) => m.normalizedForm())).toEqual([
-			'ABC',
-			'1',
-			'2',
-			'3',
-		]);
+		expect(morphemes.map((m) => m.normalizedForm())).toEqual(['ABC', '123']);
 		expect(joined(morphemes)).toBe(text);
 	});
 

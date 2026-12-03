@@ -1,24 +1,45 @@
+/**
+ * Per-word connection parameters (left id, right id and cost).
+ *
+ * - V0 (legacy) format: an int32 count followed by 6-byte records.
+ * - V1 format: parameters are the first 6 bytes of each 8-byte aligned entry
+ *   in the `Entries` block, addressed by `wordId << 3`.
+ */
 export class WordParameterList {
-	private static readonly ELEMENT_SIZE = 6;
+	private static readonly V0_ELEMENT_SIZE = 6;
+	private static readonly V1_ALIGNMENT_BITS = 3;
 
-	private bytes: Uint8Array | Int16Array;
+	private bytes: Uint8Array;
+	private view: DataView;
 	private readonly _size: number;
 	private offset: number;
+	private readonly isV1: boolean;
 	private isCopied: boolean;
 
-	constructor(bytes: Uint8Array, offset: number) {
+	constructor(bytes: Uint8Array, offset: number, v1Size?: number) {
 		this.bytes = bytes;
-		this._size =
-			(bytes[offset]! & 0xff) |
-			((bytes[offset + 1]! & 0xff) << 8) |
-			((bytes[offset + 2]! & 0xff) << 16) |
-			((bytes[offset + 3]! & 0xff) << 24);
-		this.offset = offset + 4;
+		this.view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+		this.isV1 = v1Size !== undefined;
+		if (v1Size !== undefined) {
+			this._size = v1Size;
+			this.offset = offset;
+		} else {
+			this._size = this.view.getInt32(offset, true);
+			this.offset = offset + 4;
+		}
 		this.isCopied = false;
 	}
 
+	/** Create a parameter list over the `Entries` block of a V1 dictionary. */
+	static v1(entries: Uint8Array, numEntries: number): WordParameterList {
+		return new WordParameterList(entries, 0, numEntries);
+	}
+
 	storageSize(): number {
-		return 4 + WordParameterList.ELEMENT_SIZE * this._size;
+		if (this.isV1) {
+			return this.bytes.length;
+		}
+		return 4 + WordParameterList.V0_ELEMENT_SIZE * this._size;
 	}
 
 	size(): number {
@@ -30,67 +51,44 @@ export class WordParameterList {
 	}
 
 	getLeftId(wordId: number): number {
-		return this.readInt16(
-			this.offset + WordParameterList.ELEMENT_SIZE * wordId,
-		);
+		return this.view.getInt16(this.address(wordId), true);
 	}
 
 	getRightId(wordId: number): number {
-		return this.readInt16(
-			this.offset + WordParameterList.ELEMENT_SIZE * wordId + 2,
-		);
+		return this.view.getInt16(this.address(wordId) + 2, true);
 	}
 
 	getCost(wordId: number): number {
-		return this.readInt16(
-			this.offset + WordParameterList.ELEMENT_SIZE * wordId + 4,
-		);
+		return this.view.getInt16(this.address(wordId) + 4, true);
 	}
 
 	setCost(wordId: number, cost: number): void {
 		if (!this.isCopied) {
 			this.copyBuffer();
 		}
-		this.writeInt16(
-			this.offset + WordParameterList.ELEMENT_SIZE * wordId + 4,
-			cost,
-		);
+		this.view.setInt16(this.address(wordId) + 4, cost, true);
 	}
 
 	endOffset(): number {
-		return this.offset + 4 + WordParameterList.ELEMENT_SIZE * this._size;
+		return this.offset + this.storageSize();
 	}
 
-	private copyBuffer(): void {
-		const newSize = WordParameterList.ELEMENT_SIZE * this._size;
-		const newBuffer = new Int16Array(newSize);
-		const oldBytes = this.bytes as Uint8Array;
-		for (let i = 0; i < newSize; i++) {
-			const byteOffset = this.offset + i;
-			if (byteOffset < oldBytes.length) {
-				newBuffer[i] = this.readInt16(byteOffset);
-			}
+	private address(wordId: number): number {
+		if (this.isV1) {
+			return this.offset + (wordId << WordParameterList.V1_ALIGNMENT_BITS);
 		}
-		this.bytes = newBuffer;
+		return this.offset + WordParameterList.V0_ELEMENT_SIZE * wordId;
+	}
+
+	/** Copy the parameter region so that costs can be modified safely. */
+	private copyBuffer(): void {
+		const end = this.isV1
+			? this.bytes.length
+			: this.offset + WordParameterList.V0_ELEMENT_SIZE * this._size;
+		const copy = this.bytes.slice(this.offset, end);
+		this.bytes = copy;
+		this.view = new DataView(copy.buffer, copy.byteOffset, copy.byteLength);
 		this.offset = 0;
 		this.isCopied = true;
-	}
-
-	private readInt16(offset: number): number {
-		if (this.bytes instanceof Int16Array) {
-			return this.bytes[offset]!;
-		}
-		const bytes = this.bytes as Uint8Array;
-		return (bytes[offset]! & 0xff) | ((bytes[offset + 1]! & 0xff) << 8);
-	}
-
-	private writeInt16(offset: number, value: number): void {
-		if (this.bytes instanceof Int16Array) {
-			this.bytes[offset] = value;
-		} else {
-			const bytes = this.bytes as Uint8Array;
-			bytes[offset]! = value & 0xff;
-			bytes[offset + 1]! = (value >>> 8) & 0xff;
-		}
 	}
 }

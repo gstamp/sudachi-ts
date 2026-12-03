@@ -1,10 +1,10 @@
-import { describe, test, expect } from 'vitest';
-import { TextNormalizer } from '../../../src/utils/textNormalizer.js';
-import { GrammarImpl } from '../../../src/dictionary/grammarImpl.js';
+import { describe, expect, test } from 'vitest';
 import { CharacterCategory } from '../../../src/dictionary/characterCategory.js';
-import { DefaultInputTextPlugin } from '../../../src/plugins/inputText/defaultInputTextPlugin.js';
+import { GrammarImpl } from '../../../src/dictionary/grammarImpl.js';
 import type { Grammar } from '../../../src/index.js';
 import type { InputTextPlugin } from '../../../src/plugins/inputText/base.js';
+import { DefaultInputTextPlugin } from '../../../src/plugins/inputText/defaultInputTextPlugin.js';
+import { TextNormalizer } from '../../../src/utils/textNormalizer.js';
 
 function createGrammarWithCharCategory(): Grammar {
 	const grammar = new GrammarImpl();
@@ -139,6 +139,26 @@ describe('TextNormalizer', () => {
 			const result = normalizer.normalize(input);
 
 			expect(result).not.toContain('ｋ');
+		});
+
+		test('uses the bundled rewrite.def', async () => {
+			const normalizer = await TextNormalizer.defaultTextNormalizer();
+			// two-character rules: half-width kana with a voicing mark
+			expect(normalizer.normalize('ｶﾞｷﾞ')).toBe('\u30AC\u30AE'); // ガギ, composed
+			// characters excluded from NFKC are only lower-cased
+			expect(normalizer.normalize('Ⅲ')).toBe('ⅲ');
+		});
+
+		test('keeps normalizing after a replacement rule', async () => {
+			const normalizer = await TextNormalizer.defaultTextNormalizer();
+			expect(normalizer.normalize('ｶﾞＡＢＣｶﾞ１')).toBe('\u30ACabc\u30AC1');
+		});
+
+		test('normalizes characters outside the BMP', async () => {
+			const normalizer = await TextNormalizer.defaultTextNormalizer();
+			// U+1D400 MATHEMATICAL BOLD CAPITAL A has no lower case; NFKC makes it
+			// "A", as in Java Sudachi
+			expect(normalizer.normalize('\u{1D400}Ａ東京')).toBe('Aa東京');
 		});
 	});
 });

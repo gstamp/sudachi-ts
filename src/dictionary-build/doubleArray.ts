@@ -36,7 +36,17 @@ class DoubleArrayBuilderUnit {
 	}
 
 	setOffset(offset: number): void {
-		this.unit = (this.unit & 0x3ff) | ((offset & 0x3ffff) << 10);
+		// same encoding as darts-clone: offsets >= 2^21 are stored shifted by 8
+		// with the extension bit (bit 9) set
+		if (offset >= 1 << 29) {
+			throw new Error('failed to modify unit: too large offset');
+		}
+		this.unit &= (1 << 31) | (1 << 8) | 0xff;
+		if (offset < 1 << 21) {
+			this.unit |= offset << 10;
+		} else {
+			this.unit |= (offset << 2) | (1 << 9);
+		}
 	}
 }
 

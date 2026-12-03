@@ -39,7 +39,7 @@ export class SimpleOovProviderPlugin extends OovProviderPlugin {
 			node.setParameter(this.leftId, this.rightId, this.cost);
 			const length = inputText.getWordCandidateLength(offset);
 			const s = inputText.getSubstring(offset, offset + length);
-			const info = new WordInfo(s, length, this.oovPOSId, s, s, '');
+			const info = new WordInfo(s, length, this.oovPOSId, s, s, s);
 			node.setWordInfo(info);
 			result.push(node);
 			return 1;

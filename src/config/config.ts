@@ -19,12 +19,19 @@ export class Config {
 	static async fromFile(filePath: string): Promise<Config> {
 		const content = await readFile(filePath, 'utf-8');
 		const baseDir = dirname(filePath);
-		const anchor = PathAnchor.filesystem(baseDir).andThen(PathAnchor.none());
+		const anchor = PathAnchor.filesystem(baseDir).andThen(
+			PathAnchor.filesystem(),
+		);
 		return new Config(Settings.parse(content, anchor), anchor);
 	}
 
+	/**
+	 * Parses a JSON configuration. Relative paths in it are resolved against
+	 * the current working directory.
+	 */
 	static parse(json: string): Config {
-		return new Config(Settings.parse(json));
+		const anchor = PathAnchor.filesystem();
+		return new Config(Settings.parse(json, anchor), anchor);
 	}
 
 	static async defaultConfig(): Promise<Config> {

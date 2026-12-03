@@ -1,4 +1,6 @@
 import type { Grammar } from '../dictionary/grammar.js';
+import { GrammarImpl } from '../dictionary/grammarImpl.js';
+import type { Lexicon } from '../dictionary/lexicon.js';
 import type { WordInfo } from '../dictionary/wordInfo.js';
 
 export interface LatticeNode {
@@ -58,12 +60,16 @@ export class LatticeNodeImpl implements LatticeNode {
 	begin: number;
 	end: number;
 	totalCost: number;
-	private _isConnectedToBOS: boolean;
+	/** @internal */
+	_isConnectedToBOS: boolean;
 	bestPreviousNode: LatticeNodeImpl | null;
 	wordId: number;
 	dictionaryId: number;
 	private _isDefined: boolean;
 	wordInfo: WordInfo | null;
+	/** Lexicon and word id to load `wordInfo` from on first use. */
+	private wordInfoSource: Lexicon | null = null;
+	private wordInfoSourceId = -1;
 
 	constructor(
 		_lexicon: unknown,
@@ -114,14 +120,30 @@ export class LatticeNodeImpl implements LatticeNode {
 	}
 
 	getWordInfo(): WordInfo {
-		if (!this.wordInfo) {
-			throw new Error('WordInfo is not set');
+		if (this.wordInfo === null) {
+			if (this.wordInfoSource === null) {
+				throw new Error('WordInfo is not set');
+			}
+			this.wordInfo = this.wordInfoSource.getWordInfo(this.wordInfoSourceId);
+			this.wordInfoSource = null;
 		}
 		return this.wordInfo;
 	}
 
 	setWordInfo(wordInfo: WordInfo): void {
 		this.wordInfo = wordInfo;
+		this.wordInfoSource = null;
+	}
+
+	/**
+	 * Load the word info of entry `wordId` of `lexicon` when it is first
+	 * needed. Most nodes of a lattice are not on the best path, so decoding
+	 * their word info eagerly is wasted work.
+	 */
+	setWordInfoSource(lexicon: Lexicon, wordId: number): void {
+		this.wordInfo = null;
+		this.wordInfoSource = lexicon;
+		this.wordInfoSourceId = wordId;
 	}
 
 	getPathCost(): number {
@@ -287,19 +309,21 @@ export class LatticeImpl implements Lattice {
 		return nodes.filter((n: LatticeNode) => n.getBegin() === begin);
 	}
 
+	/**
+	 * Returns the node spanning `[begin, end)` with the lowest word cost, or
+	 * `null` if there is none. Ties keep the node inserted first.
+	 */
 	getMinimumNode(begin: number, end: number): LatticeNode | null {
-		const nodes = this.getNodes(begin, end);
-		if (nodes.length === 0) {
-			return null;
-		}
-		let minNode: LatticeNode | undefined = nodes[0];
-		for (let i = 1; i < nodes.length; i++) {
-			const node = nodes[i];
-			if (node && minNode && node.getTotalCost() < minNode.getTotalCost()) {
+		let minNode: LatticeNode | null = null;
+		for (const node of this.endLists[end] ?? []) {
+			if (
+				node.getBegin() === begin &&
+				(minNode === null || node.getCost() < minNode.getCost())
+			) {
 				minNode = node;
 			}
 		}
-		return minNode ?? null;
+		return minNode;
 	}
 
 	insert(begin: number, end: number, node: LatticeNode): void {
@@ -333,32 +357,62 @@ export class LatticeImpl implements Lattice {
 	}
 
 	connectNode(rNode: LatticeNodeImpl): void {
-		const begin = rNode.begin;
 		const leftId = rNode.leftId;
-
-		const endNodes = this.endLists[begin] || [];
+		const endNodes = this.endLists[rNode.begin];
 		let bestPrevNode: LatticeNodeImpl | null = null;
 		let minLeftCost = Number.MAX_VALUE;
 
-		for (const lNode of endNodes) {
-			if (!lNode.isConnectedToBOS()) {
-				continue;
-			}
-
-			const connectCost = this.grammar.getConnectCost(lNode.rightId, leftId);
-			if (connectCost === this.grammar.INHIBITED_CONNECTION) {
-				continue;
-			}
-			const cost = lNode.totalCost + connectCost;
-			if (cost < minLeftCost) {
-				minLeftCost = cost;
-				bestPrevNode = lNode;
+		if (endNodes !== undefined && endNodes.length > 0) {
+			const grammar = this.grammar;
+			const inhibited = grammar.INHIBITED_CONNECTION;
+			if (grammar instanceof GrammarImpl) {
+				// Same as grammar.getConnectCost(lNode.rightId, leftId), reading the
+				// matrix row of leftId directly.
+				const connection = grammar.getConnection();
+				const matrix = connection.getMatrix();
+				const leftSize = connection.getLeftSize();
+				const rightSize = connection.getRightSize();
+				const row = leftId * leftSize;
+				for (let i = 0; i < endNodes.length; i++) {
+					const lNode = endNodes[i]!;
+					if (!lNode._isConnectedToBOS) {
+						continue;
+					}
+					const rightId = lNode.rightId;
+					if (rightId >= leftSize || leftId >= rightSize) {
+						connection.cost(rightId, leftId); // throws the usual range error
+					}
+					const connectCost = matrix[row + rightId]!;
+					if (connectCost === inhibited) {
+						continue;
+					}
+					const cost = lNode.totalCost + connectCost;
+					if (cost < minLeftCost) {
+						minLeftCost = cost;
+						bestPrevNode = lNode;
+					}
+				}
+			} else {
+				for (const lNode of endNodes) {
+					if (!lNode._isConnectedToBOS) {
+						continue;
+					}
+					const connectCost = grammar.getConnectCost(lNode.rightId, leftId);
+					if (connectCost === inhibited) {
+						continue;
+					}
+					const cost = lNode.totalCost + connectCost;
+					if (cost < minLeftCost) {
+						minLeftCost = cost;
+						bestPrevNode = lNode;
+					}
+				}
 			}
 		}
 
-		rNode.setConnectedToBOS(bestPrevNode !== null);
+		rNode._isConnectedToBOS = bestPrevNode !== null;
 		rNode.totalCost = minLeftCost + rNode.cost;
-		rNode.setBestPreviousNode(bestPrevNode);
+		rNode.bestPreviousNode = bestPrevNode;
 	}
 
 	connectEosNode(): void {

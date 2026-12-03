@@ -21,6 +21,21 @@ test('UTF8InputTextBuilder: should handle replacements', () => {
 	expect(inputText.getOriginalText()).toBe(text);
 });
 
+test('UTF8InputTextBuilder: shortening replacements keep original offsets', () => {
+	// "ーーー" collapsed into "ー", as ProlongedSoundMarkInputTextPlugin does
+	const text = 'フォーーーンを';
+	const builder = new UTF8InputTextBuilder(text, null as any);
+	builder.replace(2, 5, 'ー');
+	const input = builder.build();
+	expect(input.getText()).toBe('フォーンを');
+	// every character after the replacement maps to its original position
+	const byteOf = (charIndex: number) => charIndex * 3;
+	expect(input.getOriginalIndex(byteOf(2))).toBe(2);
+	expect(input.getOriginalIndex(byteOf(3))).toBe(5); // ン
+	expect(input.getOriginalIndex(byteOf(4))).toBe(6); // を
+	expect(input.getOriginalIndex(byteOf(5))).toBe(7); // end
+});
+
 test('UTF8InputText: should get substring', () => {
 	const text = '東京都';
 	const builder = new UTF8InputTextBuilder(text, null as any);
